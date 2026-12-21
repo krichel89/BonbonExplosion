@@ -1,0 +1,1149 @@
+package de.krichel.bonbonexplosion
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import java.text.NumberFormat
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+/** Speichert Fortschritt (freigeschaltete Level, Sterne). */
+class Store(context: Context) {
+    private val sp = context.getSharedPreferences("bonbon", Context.MODE_PRIVATE)
+    var unlocked: Int
+        get() = sp.getInt("unlocked", 1).coerceAtLeast(1)
+        set(v) { sp.edit().putInt("unlocked", v).apply() }
+
+    fun stars(level: Int): Int = sp.getInt("stars_$level", 0)
+    fun best(level: Int): Int = sp.getInt("best_$level", 0)
+    fun record(level: Int, stars: Int, score: Int) {
+        val e = sp.edit()
+        if (stars > stars(level)) e.putInt("stars_$level", stars)
+        if (score > best(level)) e.putInt("best_$level", score)
+        e.apply()
+    }
+}
+
+/**
+ * Das ganze Spiel in einer View: Menü, Spielfeld, Overlays. Alles wird mit Canvas gezeichnet;
+ * die Spiellogik steckt in [Game] und ist von Android unabhängig.
+ */
+class GameView(context: Context, private val store: Store, private val versionName: String) : View(context) {
+
+    private enum class Screen { MENU, PLAY, PAUSE, WON, LOST }
+
+    private class Vis(val candy: Candy, var x: Float, var y: Float) {
+        var tx = x
+        var ty = y
+        var vy = 0f
+        var squash = 0f
+        var pop = 1f              // Sekunden seit Erscheinen; negativ = noch unsichtbar (Verzögerung)
+        var ovr: Pos? = null      // Ziel-Überschreibung (für den Wackel-Tausch bei ungültigem Zug)
+    }
+
+    private class Dying(val candy: Candy, val x: Float, val y: Float, val mergeTo: Pos?) { var t = 0f }
+    private class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, val maxLife: Float, val color: Int, val size: Float, val star: Boolean) { var life = maxLife }
+    private class Popup(val text: String, val x: Float, var y: Float, val size: Float) { var t = 0f }
+    private class Fx(val type: EffectType, val r: Int, val c: Int, val color: Int, val targets: List<Pos>) { var t = 0f }
+    private class Btn(val rect: RectF, val action: () -> Unit)
+    private class Timer(var left: Float, val action: () -> Unit)
+    private class Bubble(var x: Float, var y: Float, val r: Float, val speed: Float, val phase: Float)
+
+    // ---------- Zustand ----------
+    private val d = resources.displayMetrics.density
+    private val vr = Random(System.nanoTime())
+    private var screen = Screen.MENU
+    private var game: Game? = null
+    private var menuLevel = store.unlocked
+    private var turnActive = false
+    private var gravityPhase = false
+    private var ended = false
+    private var goalAnnounced = false
+    private var pending: (() -> Unit)? = null
+
+    private val vis = HashMap<Int, Vis>()
+    private val dying = ArrayList<Dying>()
+    private val particles = ArrayList<Particle>()
+    private val popups = ArrayList<Popup>()
+    private val fxs = ArrayList<Fx>()
+    private val timers = ArrayList<Timer>()
+    private val bubbles = ArrayList<Bubble>()
+
+    private var time = 0f
+    private var shake = 0f
+    private var flash = 0f
+    private var displayScore = 0f
+    private var overlayT = 0f
+    private var banner: String? = null
+    private var bannerT = 0f
+    private var idle = 0f
+    private var hintIds: Pair<Int, Int>? = null
+    private var selected: Pos? = null
+    private var selectedId = -1
+    private var lastNanos = 0L
+
+    // Eingabe
+    private var dragFrom: Pos? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var pressedIdx = -1
+    private val buttons = ArrayList<Btn>()
+
+    // Layout
+    private var topInset = 24f * d
+    private var cell = 0f
+    private var boardX = 0f
+    private var boardY = 0f
+    private var boardW = 0f
+    private var boardH = 0f
+    private var sprites: Sprites? = null
+    private var bgShader: Shader? = null
+
+    // Farben/Stifte
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-black", Typeface.NORMAL) }
+    private val rect = RectF()
+    private val tmpPath = Path()
+    private val numberFormat = NumberFormat.getIntegerInstance()
+
+    init {
+        isFocusable = true
+        repeat(16) { bubbles.add(Bubble(vr.nextFloat(), vr.nextFloat(), (14 + vr.nextInt(40)) * d, 0.02f + vr.nextFloat() * 0.04f, vr.nextFloat() * 6.28f)) }
+    }
+
+    // ---------- Layout ----------
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        layoutAll()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets()
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        var t = 0
+        if (Build.VERSION.SDK_INT >= 28) t = insets.displayCutout?.safeInsetTop ?: 0
+        val newTop = max(t.toFloat(), 24f * d)
+        if (newTop != topInset) { topInset = newTop; layoutAll() }
+        return super.onApplyWindowInsets(insets)
+    }
+
+    private fun layoutAll() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val margin = 10f * d
+        val hudBottom = topInset + 122f * d
+        val availW = w - 2 * margin
+        val availH = h - hudBottom - 20f * d
+        cell = max(16f, min(availW / COLS, availH / ROWS))
+        boardW = cell * COLS
+        boardH = cell * ROWS
+        boardX = (w - boardW) / 2f
+        boardY = hudBottom + max(0f, (availH - boardH) / 2f)
+        if (sprites == null || spriteSize != cell.toInt()) {
+            spriteSize = cell.toInt()
+            sprites = Sprites(spriteSize)
+        }
+        bgShader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(0xFF4A1A7A.toInt(), 0xFFB03A9E.toInt(), 0xFFFF7E6B.toInt()),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+    }
+
+    private var spriteSize = 0
+    private fun cx(col: Float) = boardX + (col + 0.5f) * cell
+    private fun cy(row: Float) = boardY + (row + 0.5f) * cell
+
+    // ---------- Spielablauf ----------
+    private fun later(ms: Int, action: () -> Unit) { timers.add(Timer(ms / 1000f, action)) }
+    private fun waitSettled(action: () -> Unit) { pending = action }
+
+    private fun startLevel(level: Int) {
+        val g = Game(level)
+        game = g
+        menuLevel = level
+        screen = Screen.PLAY
+        ended = false
+        goalAnnounced = false
+        displayScore = 0f
+        selected = null
+        hintIds = null
+        idle = 0f
+        vis.clear(); dying.clear(); particles.clear(); popups.clear(); fxs.clear(); timers.clear()
+        pending = null
+        // Bonbons fallen von oben herein
+        for (r in 0 until ROWS) for (c in 0 until COLS) {
+            val cd = g.board.grid[r][c] ?: continue
+            val v = Vis(cd, c.toFloat(), r - ROWS - 1f - c * 0.3f)
+            vis[cd.id] = v
+        }
+        gravityPhase = true
+        turnActive = true
+        waitSettled { gravityPhase = false; turnActive = false; idle = 0f }
+        showBanner("Level $level: ${fmt(g.target)} Punkte!")
+    }
+
+    private fun startTurn(a: Pos, b: Pos) {
+        val g = game ?: return
+        if (turnActive || ended) return
+        val ca = g.board[a]
+        val cb = g.board[b]
+        when (g.trySwap(a, b)) {
+            SwapResult.NOT_ADJACENT -> return
+            SwapResult.NO_MATCH -> {
+                // Wackel-Tausch: hin und wieder zurück
+                val va = ca?.let { vis[it.id] }
+                val vb = cb?.let { vis[it.id] }
+                if (va == null || vb == null) return
+                turnActive = true
+                selected = null
+                va.ovr = b; vb.ovr = a
+                waitSettled {
+                    va.ovr = null; vb.ovr = null
+                    waitSettled { turnActive = false; idle = 0f }
+                }
+            }
+            SwapResult.OK -> {
+                turnActive = true
+                selected = null
+                hintIds = null
+                haptic(HapticFeedbackConstants.VIRTUAL_KEY)
+                waitSettled { resolveLoop() }
+            }
+        }
+    }
+
+    private fun resolveLoop() {
+        val g = game ?: return
+        gravityPhase = false
+        val res = g.resolveStep()
+        if (res == null) { endTurn(); return }
+        showClear(res)
+        later(260) {
+            val spawns = g.applyGravity()
+            for (s in spawns) vis[s.candy.id] = Vis(s.candy, s.col.toFloat(), s.startRow.toFloat())
+            gravityPhase = true
+            waitSettled { resolveLoop() }
+        }
+    }
+
+    private fun endTurn() {
+        val g = game ?: return
+        gravityPhase = false
+        syncVisuals(false)
+        if (!goalAnnounced && g.targetReached) {
+            goalAnnounced = true
+            showBanner("Ziel erreicht! Sammle Sterne!")
+        }
+        when (g.endTurn()) {
+            Outcome.WON -> finishLevel(true)
+            Outcome.LOST -> finishLevel(false)
+            Outcome.SHUFFLED -> {
+                showBanner("Neu gemischt!")
+                syncVisuals(true)
+                waitSettled { finishTurn() }
+            }
+            Outcome.CONTINUE -> finishTurn()
+        }
+    }
+
+    private fun finishTurn() {
+        turnActive = false
+        idle = 0f
+    }
+
+    private fun finishLevel(won: Boolean) {
+        val g = game ?: return
+        ended = true
+        turnActive = true
+        if (won) {
+            store.record(g.level, g.stars(), g.score)
+            if (g.level >= store.unlocked) store.unlocked = g.level + 1
+            menuLevel = min(g.level + 1, store.unlocked)
+        } else {
+            store.record(g.level, 0, g.score)
+        }
+        later(if (won) 900 else 700) {
+            screen = if (won) Screen.WON else Screen.LOST
+            overlayT = 0f
+            if (won) confetti()
+            haptic(if (won) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    /** Stellt sicher, dass es zu jedem Bonbon im Modell eine Darstellung gibt (und umgekehrt). */
+    private fun syncVisuals(popNew: Boolean) {
+        val g = game ?: return
+        val present = HashSet<Int>()
+        for (r in 0 until ROWS) for (c in 0 until COLS) {
+            val cd = g.board.grid[r][c] ?: continue
+            present.add(cd.id)
+            if (vis[cd.id] == null) {
+                val v = Vis(cd, c.toFloat(), r.toFloat())
+                if (popNew) v.pop = 0f
+                vis[cd.id] = v
+            }
+        }
+        val it = vis.entries.iterator()
+        while (it.hasNext()) if (it.next().key !in present) it.remove()
+    }
+
+    private fun showClear(res: StepResult) {
+        var sx = 0f
+        var sy = 0f
+        var n = 0
+        for (cc in res.cleared) {
+            val v = vis.remove(cc.candy.id)
+            val x = v?.x ?: cc.pos.c.toFloat()
+            val y = v?.y ?: cc.pos.r.toFloat()
+            dying.add(Dying(cc.candy, x, y, cc.mergeTo))
+            burst(cx(x), cy(y), cc.candy.color, if (cc.candy.isSpecial) 14 else 6)
+            sx += x; sy += y; n++
+        }
+        for (cr in res.created) {
+            val v = Vis(cr.candy, cr.pos.c.toFloat(), cr.pos.r.toFloat())
+            v.pop = -0.14f
+            vis[cr.candy.id] = v
+            later(140) { burst(cx(cr.pos.c.toFloat()), cy(cr.pos.r.toFloat()), cr.candy.color, 16, true) }
+            when (cr.candy.kind) {
+                Kind.CAKE -> showBanner("Torte!")
+                Kind.BOMB -> showBanner("Bonbon-Bombe!")
+                Kind.STRIPE_H, Kind.STRIPE_V -> if (res.cascade < 2) showBanner("Streifen-Bonbon!")
+                else -> {}
+            }
+        }
+        for (e in res.effects) {
+            when (e.type) {
+                EffectType.BEAM_H, EffectType.BEAM_V -> {
+                    fxs.add(Fx(e.type, e.pos.r, e.pos.c, e.color, emptyList()))
+                    shake = max(shake, 7f * d)
+                }
+                EffectType.BLAST -> {
+                    fxs.add(Fx(e.type, e.pos.r, e.pos.c, e.color, emptyList()))
+                    shake = max(shake, 13f * d)
+                    haptic(HapticFeedbackConstants.LONG_PRESS)
+                }
+                EffectType.CAKE_ZAP -> {
+                    val targets = res.cleared.filter { it.candy.color == e.color && it.pos != e.pos }.map { it.pos }
+                    fxs.add(Fx(e.type, e.pos.r, e.pos.c, e.color, targets))
+                    shake = max(shake, 9f * d)
+                }
+                EffectType.COMBO -> {
+                    flash = 0.45f
+                    shake = max(shake, 20f * d)
+                    haptic(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+        }
+        if (n > 0) popups.add(Popup("+${res.points}", cx(sx / n), cy(sy / n), (18f + min(res.cascade, 5) * 4f) * d))
+        if (res.cascade >= 2) {
+            showBanner(
+                when (res.cascade) {
+                    2 -> "Lecker!"
+                    3 -> "Süß!"
+                    4 -> "Köstlich!"
+                    5 -> "Zuckersüß!"
+                    else -> "BONBON-EXPLOSION!"
+                }
+            )
+        }
+        if (res.cascade == 1 && res.effects.isEmpty()) haptic(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun showBanner(text: String) { banner = text; bannerT = 0f }
+
+    private fun burst(x: Float, y: Float, color: Int, count: Int, sparkle: Boolean = false) {
+        val base = if (color in 0 until Sprites.NUM_COLORS) Sprites.BASE[color] else 0xFFFFE066.toInt()
+        val light = if (color in 0 until Sprites.NUM_COLORS) Sprites.LIGHT[color] else 0xFFFFFFFF.toInt()
+        repeat(count) {
+            val a = vr.nextFloat() * 6.2832f
+            val sp = (60f + vr.nextFloat() * 220f) * d
+            particles.add(
+                Particle(
+                    x, y, cos(a) * sp, sin(a) * sp - 40f * d,
+                    0.45f + vr.nextFloat() * 0.4f,
+                    if (vr.nextBoolean()) base else light,
+                    (2.5f + vr.nextFloat() * 4f) * d,
+                    sparkle || vr.nextInt(4) == 0
+                )
+            )
+        }
+    }
+
+    private fun confetti() {
+        val w = width.toFloat()
+        val cols = Sprites.BASE
+        repeat(90) {
+            val x = vr.nextFloat() * w
+            particles.add(
+                Particle(
+                    x, -10f * d, (vr.nextFloat() - 0.5f) * 160f * d, (60f + vr.nextFloat() * 220f) * d,
+                    1.8f + vr.nextFloat() * 1.4f, cols[vr.nextInt(cols.size)], (3f + vr.nextFloat() * 5f) * d, vr.nextInt(3) == 0
+                )
+            )
+        }
+    }
+
+    private fun haptic(kind: Int) {
+        try { performHapticFeedback(kind) } catch (_: Exception) { }
+    }
+
+    private fun fmt(v: Int): String = numberFormat.format(v.toLong())
+
+    // ---------- Update ----------
+    private fun update(dt: Float) {
+        time += dt
+        for (b in bubbles) { b.y -= b.speed * dt; if (b.y < -0.1f) { b.y = 1.1f; b.x = vr.nextFloat() } }
+        overlayT += dt
+        if (bannerT < 3f) bannerT += dt
+        if (shake > 0f) shake = max(0f, shake - 40f * d * dt)
+        if (flash > 0f) flash = max(0f, flash - dt * 1.6f)
+
+        val g = game
+        var moving = false
+        if (g != null) {
+            displayScore += (g.score - displayScore) * (1f - exp(-8f * dt))
+            if (abs(g.score - displayScore) < 0.6f) displayScore = g.score.toFloat()
+            val kx = 1f - exp(-22f * dt)
+            for (r in 0 until ROWS) for (c in 0 until COLS) {
+                val cd = g.board.grid[r][c] ?: continue
+                val v = vis[cd.id] ?: continue
+                val o = v.ovr
+                v.tx = (o?.c ?: c).toFloat()
+                v.ty = (o?.r ?: r).toFloat()
+                v.x += (v.tx - v.x) * kx
+                if (abs(v.tx - v.x) < 0.01f) v.x = v.tx
+                if (gravityPhase && v.y < v.ty - 0.0005f) {
+                    v.vy += 46f * dt
+                    v.y += v.vy * dt
+                    if (v.y >= v.ty) {
+                        v.y = v.ty
+                        if (v.vy > 6f) v.squash = min(1f, v.vy / 18f)
+                        v.vy = 0f
+                    }
+                } else {
+                    v.vy = 0f
+                    v.y += (v.ty - v.y) * kx
+                    if (abs(v.ty - v.y) < 0.01f) v.y = v.ty
+                }
+                if (v.squash > 0f) v.squash = max(0f, v.squash - dt * 5f)
+                if (v.pop < 1f) v.pop += dt
+                if (v.x != v.tx || v.y != v.ty) moving = true
+            }
+        }
+        run {
+            val it = dying.iterator()
+            while (it.hasNext()) { val x = it.next(); x.t += dt; if (x.t >= 0.3f) it.remove() }
+        }
+        run {
+            val it = particles.iterator()
+            while (it.hasNext()) {
+                val q = it.next()
+                q.life -= dt
+                if (q.life <= 0f) { it.remove(); continue }
+                q.vy += 520f * d * dt
+                q.x += q.vx * dt
+                q.y += q.vy * dt
+            }
+        }
+        run {
+            val it = popups.iterator()
+            while (it.hasNext()) { val q = it.next(); q.t += dt; q.y -= 38f * d * dt; if (q.t > 1.0f) it.remove() }
+        }
+        run {
+            val it = fxs.iterator()
+            while (it.hasNext()) { val f = it.next(); f.t += dt; if (f.t > 0.55f) it.remove() }
+        }
+
+        var i = 0
+        while (i < timers.size) {
+            val t = timers[i]
+            t.left -= dt
+            if (t.left <= 0f) { timers.removeAt(i); t.action() } else i++
+        }
+        val pa = pending
+        if (pa != null && !moving && dying.isEmpty() && timers.isEmpty()) {
+            pending = null
+            pa()
+        }
+
+        // Tipp nach Leerlauf
+        if (screen == Screen.PLAY && !turnActive && pending == null && g != null) {
+            idle += dt
+            if (idle > 6f && hintIds == null) {
+                g.findHint()?.let { (a, b) ->
+                    val ia = g.board[a]?.id
+                    val ib = g.board[b]?.id
+                    if (ia != null && ib != null) hintIds = ia to ib
+                }
+            }
+        }
+    }
+
+    // ---------- Zeichnen ----------
+    override fun onDraw(canvas: Canvas) {
+        val now = System.nanoTime()
+        var dt = if (lastNanos == 0L) 0.016f else (now - lastNanos) / 1e9f
+        lastNanos = now
+        dt = min(dt, 0.05f)
+        if (screen != Screen.PAUSE) update(dt) else overlayT += dt
+        buttons.clear()
+
+        drawBackground(canvas)
+        when (screen) {
+            Screen.MENU -> drawMenu(canvas)
+            else -> {
+                val g = game
+                if (g != null) {
+                    drawHud(canvas, g)
+                    drawBoard(canvas, g)
+                    drawBanner(canvas)
+                }
+                when (screen) {
+                    Screen.PAUSE -> drawPause(canvas)
+                    Screen.WON -> drawWon(canvas)
+                    Screen.LOST -> drawLost(canvas)
+                    else -> {}
+                }
+            }
+        }
+        drawParticles(canvas)
+        if (flash > 0f) {
+            p.shader = null
+            p.color = ((flash * 255).toInt().coerceIn(0, 255) shl 24) or 0x00FFFFFF
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun drawBackground(c: Canvas) {
+        p.shader = bgShader
+        p.color = 0xFF4A1A7A.toInt()
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        p.shader = null
+        for (b in bubbles) {
+            p.color = 0x18FFFFFF
+            c.drawCircle(b.x * width + sin(time * 0.6f + b.phase) * 14f * d, b.y * height, b.r, p)
+        }
+    }
+
+    private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.CENTER, outline: Boolean = true) {
+        tp.textSize = size
+        tp.textAlign = align
+        if (outline) {
+            tp.style = Paint.Style.STROKE
+            tp.strokeWidth = size * 0.16f
+            tp.strokeJoin = Paint.Join.ROUND
+            tp.color = 0xAA2A0A4A.toInt()
+            c.drawText(s, x, y, tp)
+        }
+        tp.style = Paint.Style.FILL
+        tp.color = color
+        c.drawText(s, x, y, tp)
+    }
+
+    private fun starPath(cx: Float, cy: Float, R: Float): Path {
+        tmpPath.reset()
+        for (i in 0 until 10) {
+            val a = Math.toRadians((-90 + i * 36).toDouble())
+            val rad = if (i % 2 == 0) R else R * 0.5f
+            val x = cx + (cos(a) * rad).toFloat()
+            val y = cy + (sin(a) * rad).toFloat() + R * 0.06f
+            if (i == 0) tmpPath.moveTo(x, y) else tmpPath.lineTo(x, y)
+        }
+        tmpPath.close()
+        return tmpPath
+    }
+
+    private fun drawStar(c: Canvas, cx: Float, cy: Float, R: Float, lit: Boolean, scale: Float = 1f) {
+        if (scale <= 0f) return
+        c.save()
+        c.translate(cx, cy); c.scale(scale, scale); c.translate(-cx, -cy)
+        p.style = Paint.Style.FILL
+        p.color = if (lit) 0xFFFFD21F.toInt() else 0x55FFFFFF
+        c.drawPath(starPath(cx, cy, R), p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = R * 0.14f
+        p.strokeJoin = Paint.Join.ROUND
+        p.color = if (lit) 0xFFC79A00.toInt() else 0x33000000
+        c.drawPath(starPath(cx, cy, R), p)
+        p.style = Paint.Style.FILL
+        c.restore()
+    }
+
+    private fun glass(c: Canvas, r: RectF, radius: Float, alpha: Int = 0x55) {
+        p.shader = null
+        p.color = (alpha shl 24) or 0x00200A3C
+        c.drawRoundRect(r, radius, radius, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.5f * d
+        p.color = 0x44FFFFFF
+        c.drawRoundRect(r, radius, radius, p)
+        p.style = Paint.Style.FILL
+    }
+
+    /** Knopf zeichnen und für Berührungen registrieren. */
+    private fun button(c: Canvas, r: RectF, label: String, top: Int, bottom: Int, size: Float, action: () -> Unit) {
+        val idx = buttons.size
+        buttons.add(Btn(RectF(r), action))
+        val pressed = idx == pressedIdx
+        c.save()
+        if (pressed) c.scale(0.96f, 0.96f, r.centerX(), r.centerY())
+        p.color = 0x55000000
+        rect.set(r.left, r.top + 4f * d, r.right, r.bottom + 4f * d)
+        c.drawRoundRect(rect, r.height() / 2f, r.height() / 2f, p)
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, top, bottom, Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, p)
+        p.shader = null
+        p.color = 0x44FFFFFF
+        rect.set(r.left + r.height() * 0.3f, r.top + 3f * d, r.right - r.height() * 0.3f, r.top + r.height() * 0.42f)
+        c.drawRoundRect(rect, r.height() * 0.2f, r.height() * 0.2f, p)
+        text(c, label, r.centerX(), r.centerY() + size * 0.35f, size, 0xFFFFFFFF.toInt())
+        c.restore()
+    }
+
+    private fun smallButton(c: Canvas, r: RectF, action: () -> Unit, icon: (Canvas, RectF) -> Unit) {
+        val idx = buttons.size
+        buttons.add(Btn(RectF(r), action))
+        c.save()
+        if (idx == pressedIdx) c.scale(0.94f, 0.94f, r.centerX(), r.centerY())
+        glass(c, r, 12f * d, 0x77)
+        icon(c, r)
+        c.restore()
+    }
+
+    // ---------- HUD ----------
+    private fun drawHud(c: Canvas, g: Game) {
+        val w = width.toFloat()
+        val top = topInset + 6f * d
+        val pb = RectF(12f * d, top, 12f * d + 44f * d, top + 44f * d)
+        smallButton(c, pb, { pauseGame() }) { cv, r ->
+            p.color = 0xFFFFFFFF.toInt()
+            val bw = 5f * d
+            cv.drawRoundRect(r.centerX() - 9f * d, r.centerY() - 10f * d, r.centerX() - 9f * d + bw, r.centerY() + 10f * d, 2f * d, 2f * d, p)
+            cv.drawRoundRect(r.centerX() + 4f * d, r.centerY() - 10f * d, r.centerX() + 4f * d + bw, r.centerY() + 10f * d, 2f * d, 2f * d, p)
+        }
+        text(c, "Level ${g.level}", w / 2f, top + 31f * d, 25f * d, 0xFFFFFFFF.toInt())
+
+        val mb = RectF(w - 12f * d - 84f * d, top - 2f * d, w - 12f * d, top + 48f * d)
+        glass(c, mb, 14f * d, 0x77)
+        text(c, "Züge", mb.centerX(), mb.top + 15f * d, 12f * d, 0xCCFFFFFF.toInt(), outline = false)
+        val low = g.movesLeft <= 5
+        val pulse = if (low) 1f + 0.08f * sin(time * 9f) else 1f
+        text(c, g.movesLeft.toString(), mb.centerX(), mb.top + 41f * d, 27f * d * pulse, if (low) 0xFFFF8A80.toInt() else 0xFFFFFFFF.toInt())
+
+        val y2 = top + 84f * d
+        text(c, fmt(displayScore.toInt()), 16f * d, y2, 32f * d, 0xFFFFFFFF.toInt(), Paint.Align.LEFT)
+        text(c, "Ziel ${fmt(g.target)}", w - 16f * d, y2 - 4f * d, 15f * d, 0xFFFFE9A8.toInt(), Paint.Align.RIGHT)
+
+        // Fortschrittsbalken: 100 % = 2x Ziel, Sterne bei 1x, 1,5x und 2x
+        val bx = 16f * d
+        val bw = w - 32f * d
+        val by = y2 + 14f * d
+        val bh = 14f * d
+        rect.set(bx, by, bx + bw, by + bh)
+        p.color = 0x55000000
+        c.drawRoundRect(rect, bh / 2f, bh / 2f, p)
+        val frac = (displayScore / (g.target * 2f)).coerceIn(0f, 1f)
+        if (frac > 0.005f) {
+            rect.set(bx, by, bx + max(bh, bw * frac), by + bh)
+            p.shader = LinearGradient(bx, 0f, bx + bw, 0f, 0xFFFFE066.toInt(), 0xFFFF6FB5.toInt(), Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect, bh / 2f, bh / 2f, p)
+            p.shader = null
+        }
+        val marks = floatArrayOf(0.5f, 0.75f, 1f)
+        for (i in 0 until 3) {
+            val lit = g.stars() > i
+            val s = if (lit) 1f + 0.12f * sin(time * 5f + i) else 1f
+            drawStar(c, bx + bw * marks[i] - (if (i == 2) 8f * d else 0f), by + bh / 2f, 11f * d, lit, s)
+        }
+    }
+
+    // ---------- Spielfeld ----------
+    private fun drawBoard(c: Canvas, g: Game) {
+        val sp = sprites ?: return
+        c.save()
+        if (shake > 0.5f) c.translate((vr.nextFloat() - 0.5f) * 2f * shake, (vr.nextFloat() - 0.5f) * 2f * shake)
+
+        // Platte
+        rect.set(boardX - 8f * d, boardY - 8f * d, boardX + boardW + 8f * d, boardY + boardH + 8f * d)
+        p.color = 0x66200A3C
+        c.drawRoundRect(rect, 20f * d, 20f * d, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2f * d
+        p.color = 0x55FFFFFF
+        c.drawRoundRect(rect, 20f * d, 20f * d, p)
+        p.style = Paint.Style.FILL
+        for (r in 0 until ROWS) for (col in 0 until COLS) {
+            p.color = if ((r + col) % 2 == 0) 0x22FFFFFF else 0x0FFFFFFF
+            rect.set(boardX + col * cell + d, boardY + r * cell + d, boardX + (col + 1) * cell - d, boardY + (r + 1) * cell - d)
+            c.drawRoundRect(rect, 8f * d, 8f * d, p)
+        }
+
+        // Auswahl-Hervorhebung
+        val sel = selected
+        if (sel != null && screen == Screen.PLAY) {
+            val a = (0.55f + 0.35f * sin(time * 8f))
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 3f * d
+            p.color = ((a * 255).toInt() shl 24) or 0x00FFFFFF
+            rect.set(boardX + sel.c * cell + 2f * d, boardY + sel.r * cell + 2f * d, boardX + (sel.c + 1) * cell - 2f * d, boardY + (sel.r + 1) * cell - 2f * d)
+            c.drawRoundRect(rect, 9f * d, 9f * d, p)
+            p.style = Paint.Style.FILL
+        }
+
+        c.save()
+        c.clipRect(boardX, boardY, boardX + boardW, boardY + boardH)
+        for (v in vis.values) {
+            val appear = if (v.pop < 0f) 0f else if (v.pop >= 0.3f) 1f else easeOutBack(v.pop / 0.3f)
+            if (appear <= 0f) continue
+            var s = appear
+            val hint = hintIds
+            if (hint != null && (v.candy.id == hint.first || v.candy.id == hint.second)) s *= 1f + 0.1f * sin(time * 9f)
+            if (v.candy.id == selectedId && sel != null) s *= 1.08f
+            drawCandy(c, sp, v.candy, cx(v.x), cy(v.y), s, 1f + 0.16f * v.squash, 1f - 0.16f * v.squash, 255)
+        }
+        for (dy in dying) {
+            val u = dy.t / 0.3f
+            var x = dy.x
+            var y = dy.y
+            val s: Float
+            val alpha: Int
+            val m = dy.mergeTo
+            if (m != null) {
+                val k = u * u * u
+                x += (m.c - dy.x) * k
+                y += (m.r - dy.y) * k
+                s = 1f - 0.45f * u
+                alpha = (255 * (1f - 0.35f * u)).toInt()
+            } else {
+                s = if (u < 0.25f) 1f + 0.35f * (u / 0.25f) else 1.35f * (1f - (u - 0.25f) / 0.75f)
+                alpha = (255 * (1f - max(0f, (u - 0.4f) / 0.6f))).toInt()
+            }
+            drawCandy(c, sp, dy.candy, cx(x), cy(y), max(0f, s), 1f, 1f, alpha.coerceIn(0, 255))
+        }
+        c.restore()
+
+        for (f in fxs) drawFx(c, f)
+        for (pp in popups) {
+            val a = (1f - pp.t).coerceIn(0f, 1f)
+            val sc = 1f + 0.25f * (1f - a)
+            text(c, pp.text, pp.x, pp.y, pp.size * sc, ((a * 255).toInt() shl 24) or 0x00FFF3B0, outline = true)
+        }
+        c.restore()
+    }
+
+    private fun drawCandy(c: Canvas, sp: Sprites, cd: Candy, x: Float, y: Float, scale: Float, sx: Float, sy: Float, alpha: Int) {
+        if (scale <= 0f) return
+        val bmp = sp.get(cd.color, cd.kind)
+        if (cd.kind == Kind.BOMB) {
+            val pulse = 0.85f + 0.15f * sin(time * 6f + cd.id)
+            p.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
+            val a = sp.aura
+            val k = scale * cell * 1.5f * pulse / a.width
+            c.save(); c.translate(x, y); c.scale(k, k)
+            c.drawBitmap(a, -a.width / 2f, -a.height / 2f, p)
+            c.restore()
+        }
+        p.alpha = alpha
+        val k = scale * 0.96f
+        c.save()
+        c.translate(x, y)
+        c.scale(k * sx, k * sy)
+        c.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, p)
+        c.restore()
+        p.alpha = 255
+        if (cd.kind == Kind.CAKE && alpha > 128) {
+            // funkelnde Regenbogen-Sterne um die Torte
+            for (i in 0 until 3) {
+                val a = time * 2.2f + i * 2.094f
+                val gx = x + cos(a) * cell * 0.38f * scale
+                val gy = y + sin(a) * cell * 0.34f * scale - cell * 0.04f
+                val hue = ((time * 140f + i * 120f) % 360f)
+                p.color = hsv(hue)
+                c.drawPath(starPath(gx, gy, cell * (0.07f + 0.03f * sin(time * 8f + i))), p)
+            }
+        }
+    }
+
+    private fun hsv(h: Float): Int = android.graphics.Color.HSVToColor(floatArrayOf(h, 0.55f, 1f))
+
+    private fun drawFx(c: Canvas, f: Fx) {
+        val u = (f.t / 0.5f).coerceIn(0f, 1f)
+        val base = if (f.color in 0 until Sprites.NUM_COLORS) Sprites.BASE[f.color] else 0xFFFFE066.toInt()
+        val a = ((1f - u) * 255).toInt().coerceIn(0, 255)
+        when (f.type) {
+            EffectType.BEAM_H -> {
+                val h = cell * (0.25f + 0.75f * (1f - u))
+                val y = cy(f.r.toFloat())
+                p.color = (a shl 24) or (base and 0x00FFFFFF)
+                c.drawRect(boardX, y - h / 2f, boardX + boardW, y + h / 2f, p)
+                p.color = (a shl 24) or 0x00FFFFFF
+                c.drawRect(boardX, y - h / 5f, boardX + boardW, y + h / 5f, p)
+            }
+            EffectType.BEAM_V -> {
+                val w = cell * (0.25f + 0.75f * (1f - u))
+                val x = cx(f.c.toFloat())
+                p.color = (a shl 24) or (base and 0x00FFFFFF)
+                c.drawRect(x - w / 2f, boardY, x + w / 2f, boardY + boardH, p)
+                p.color = (a shl 24) or 0x00FFFFFF
+                c.drawRect(x - w / 5f, boardY, x + w / 5f, boardY + boardH, p)
+            }
+            EffectType.BLAST -> {
+                val e = 1f - (1f - u) * (1f - u)
+                val x = cx(f.c.toFloat())
+                val y = cy(f.r.toFloat())
+                p.color = ((a * 0.4f).toInt() shl 24) or 0x00FFE066
+                c.drawCircle(x, y, cell * (0.6f + 2.4f * e), p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = cell * 0.3f * (1f - u) + d
+                p.color = (a shl 24) or 0x00FFFFFF
+                c.drawCircle(x, y, cell * (0.5f + 2.7f * e), p)
+                p.style = Paint.Style.FILL
+            }
+            EffectType.CAKE_ZAP -> {
+                val x = cx(f.c.toFloat())
+                val y = cy(f.r.toFloat())
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 3f * d
+                p.strokeCap = Paint.Cap.ROUND
+                for (t in f.targets) {
+                    p.color = (a shl 24) or 0x00FFFFFF
+                    c.drawLine(x, y, cx(t.c.toFloat()), cy(t.r.toFloat()), p)
+                }
+                p.style = Paint.Style.FILL
+                for (t in f.targets) {
+                    p.color = (a shl 24) or (base and 0x00FFFFFF)
+                    c.drawCircle(cx(t.c.toFloat()), cy(t.r.toFloat()), cell * 0.3f * (1f - u * 0.5f), p)
+                }
+            }
+            EffectType.COMBO -> {}
+        }
+    }
+
+    private fun drawParticles(c: Canvas) {
+        for (q in particles) {
+            val a = (q.life / q.maxLife).coerceIn(0f, 1f)
+            p.color = ((a * 255).toInt() shl 24) or (q.color and 0x00FFFFFF)
+            if (q.star) c.drawPath(starPath(q.x, q.y, q.size * 1.6f), p) else c.drawCircle(q.x, q.y, q.size * (0.4f + 0.6f * a), p)
+        }
+    }
+
+    private fun drawBanner(c: Canvas) {
+        val b = banner ?: return
+        if (bannerT > 1.6f) return
+        val u = bannerT / 1.6f
+        val appear = easeOutBack(min(1f, bannerT / 0.25f))
+        val a = if (u > 0.7f) ((1f - u) / 0.3f).coerceIn(0f, 1f) else 1f
+        val size = 34f * d * appear
+        if (size <= 0f) return
+        val col = ((a * 255).toInt() shl 24) or 0x00FFFFFF
+        c.save()
+        c.rotate(-4f, width / 2f, boardY + boardH * 0.4f)
+        tp.textSize = size
+        val tw = tp.measureText(b)
+        val maxW = width * 0.92f
+        text(c, b, width / 2f, boardY + boardH * 0.4f, if (tw > maxW) size * maxW / tw else size, col)
+        c.restore()
+    }
+
+    // ---------- Menü ----------
+    private fun drawMenu(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val sp = sprites
+
+        // Titel: jeder Buchstabe in anderer Farbe, wippend
+        fun title(s: String, y: Float, maxWidth: Float, seed: Int) {
+            tp.textSize = 100f
+            val total = tp.measureText(s)
+            val size = min(100f * maxWidth / total, 72f * d)
+            tp.textSize = size
+            var x = (w - tp.measureText(s)) / 2f
+            for ((i, ch) in s.withIndex()) {
+                val str = ch.toString()
+                val adv = tp.measureText(str)
+                val bob = sin(time * 3f + i * 0.7f + seed) * 5f * d
+                val rot = sin(time * 2f + i + seed) * 4f
+                c.save()
+                c.rotate(rot, x + adv / 2f, y)
+                text(c, str, x + adv / 2f, y + bob, size, Sprites.LIGHT[(i + seed) % Sprites.NUM_COLORS])
+                c.restore()
+                x += adv
+            }
+        }
+        title("Bonbon", h * 0.17f, w * 0.80f, 0)
+        title("Explosion", h * 0.17f + 70f * d, w * 0.90f, 3)
+
+        // Bonbon-Parade
+        if (sp != null) {
+            val rowY = h * 0.38f
+            val spacing = min(w / 6.4f, 74f * d)
+            for (i in 0 until Sprites.NUM_COLORS) {
+                val x = w / 2f + (i - 2.5f) * spacing
+                val y = rowY + sin(time * 3.2f + i * 0.9f) * 9f * d
+                val s = spacing / sp.get(i, Kind.NORMAL).width * 0.95f
+                val kind = if (i == 3) Kind.STRIPE_H else if (i == 4) Kind.BOMB else Kind.NORMAL
+                val bmp = sp.get(i, kind)
+                if (kind == Kind.BOMB) {
+                    val a = sp.aura
+                    val k = s * 1.5f
+                    p.alpha = 200
+                    c.save(); c.translate(x, y); c.scale(k * bmp.width / a.width * 1f, k * bmp.width / a.width * 1f)
+                    c.drawBitmap(a, -a.width / 2f, -a.height / 2f, p)
+                    c.restore()
+                    p.alpha = 255
+                }
+                c.save(); c.translate(x, y); c.rotate(sin(time * 2f + i) * 8f); c.scale(s, s)
+                c.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, p)
+                c.restore()
+            }
+            // Torte in der Mitte darunter
+            val cakeBmp = sp.cake
+            val cs = (spacing * 1.7f) / cakeBmp.width
+            c.save(); c.translate(w / 2f, h * 0.49f + sin(time * 2.4f) * 6f * d); c.scale(cs, cs)
+            c.drawBitmap(cakeBmp, -cakeBmp.width / 2f, -cakeBmp.height / 2f, p)
+            c.restore()
+        }
+
+        // Levelwahl
+        val unlocked = store.unlocked
+        if (menuLevel > unlocked) menuLevel = unlocked
+        val ly = h * 0.625f
+        val cfg = LevelConfig.of(menuLevel)
+        text(c, "Level $menuLevel", w / 2f, ly, 30f * d, 0xFFFFFFFF.toInt())
+        val st = store.stars(menuLevel)
+        for (i in 0 until 3) drawStar(c, w / 2f + (i - 1) * 30f * d, ly + 26f * d, 11f * d, st > i)
+        val best = store.best(menuLevel)
+        text(c, "Ziel ${fmt(cfg.target)}  ·  ${cfg.moves} Züge" + if (best > 0) "  ·  Rekord ${fmt(best)}" else "", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
+
+        val ab = 46f * d
+        val prev = RectF(w / 2f - 130f * d - ab / 2f, ly - 30f * d, w / 2f - 130f * d + ab / 2f, ly - 30f * d + ab)
+        val next = RectF(w / 2f + 130f * d - ab / 2f, ly - 30f * d, w / 2f + 130f * d + ab / 2f, ly - 30f * d + ab)
+        smallButton(c, prev, { if (menuLevel > 1) menuLevel-- }) { cv, r -> arrow(cv, r, -1, menuLevel > 1) }
+        smallButton(c, next, { if (menuLevel < store.unlocked) menuLevel++ }) { cv, r -> arrow(cv, r, 1, menuLevel < unlocked) }
+
+        val pw = min(w * 0.7f, 300f * d)
+        val play = RectF((w - pw) / 2f, h * 0.76f, (w + pw) / 2f, h * 0.76f + 64f * d)
+        val pulse = 1f + 0.03f * sin(time * 4f)
+        c.save(); c.scale(pulse, pulse, play.centerX(), play.centerY())
+        button(c, play, "Spielen", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 30f * d) { startLevel(menuLevel) }
+        c.restore()
+
+        text(c, "Version $versionName", w / 2f, h - 18f * d, 12f * d, 0x99FFFFFF.toInt(), outline = false)
+    }
+
+    private fun arrow(c: Canvas, r: RectF, dir: Int, enabled: Boolean) {
+        tmpPath.reset()
+        val x = r.centerX()
+        val y = r.centerY()
+        val s = 9f * d
+        tmpPath.moveTo(x - dir * s * 0.5f, y - s)
+        tmpPath.lineTo(x + dir * s * 0.7f, y)
+        tmpPath.lineTo(x - dir * s * 0.5f, y + s)
+        tmpPath.close()
+        p.color = if (enabled) 0xFFFFFFFF.toInt() else 0x44FFFFFF
+        c.drawPath(tmpPath, p)
+    }
+
+    // ---------- Overlays ----------
+    private fun dim(c: Canvas) {
+        p.color = 0x99140628.toInt()
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+    }
+
+    private fun panel(c: Canvas, h: Float): RectF {
+        val w = width.toFloat()
+        val pw = min(w * 0.86f, 360f * d)
+        val r = RectF((w - pw) / 2f, (height - h) / 2f, (w + pw) / 2f, (height + h) / 2f)
+        val e = easeOutBack(min(1f, overlayT / 0.3f))
+        c.save()
+        c.scale(e, e, w / 2f, height / 2f)
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, 0xFF6A2FB0.toInt(), 0xFF3B1470.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, 28f * d, 28f * d, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3f * d
+        p.color = 0x88FFFFFF.toInt()
+        c.drawRoundRect(r, 28f * d, 28f * d, p)
+        p.style = Paint.Style.FILL
+        return r
+    }
+
+    private fun drawPause(c: Canvas) {
+        dim(c)
+        val h = 330f * d
+        val r = panel(c, h)
+        text(c, "Pause", r.centerX(), r.top + 56f * d, 36f * d, 0xFFFFFFFF.toInt())
+        val bw = r.width() - 60f * d
+        val bh = 52f * d
+        var y = r.top + 84f * d
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Weiter", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 24f * d) { screen = Screen.PLAY }
+        y += bh + 14f * d
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Neustart", 0xFFFFC857.toInt(), 0xFFE08A00.toInt(), 22f * d) { game?.let { startLevel(it.level) } }
+        y += bh + 14f * d
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Hauptmenü", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 22f * d) { screen = Screen.MENU }
+        c.restore()
+    }
+
+    private fun drawWon(c: Canvas) {
+        val g = game ?: return
+        dim(c)
+        val h = 400f * d
+        val r = panel(c, h)
+        text(c, "Geschafft!", r.centerX(), r.top + 58f * d, 38f * d, 0xFFFFE066.toInt())
+        val stars = g.stars()
+        for (i in 0 until 3) {
+            val t = overlayT - 0.35f - i * 0.3f
+            val s = if (t < 0f) 0f else easeOutBack(min(1f, t / 0.3f))
+            drawStar(c, r.centerX() + (i - 1) * 62f * d, r.top + 120f * d - (if (i == 1) 10f * d else 0f), 27f * d, stars > i, s)
+        }
+        text(c, fmt(g.score), r.centerX(), r.top + 196f * d, 36f * d, 0xFFFFFFFF.toInt())
+        text(c, "Ziel ${fmt(g.target)}", r.centerX(), r.top + 222f * d, 15f * d, 0xFFFFE9A8.toInt(), outline = false)
+        val bw = r.width() - 60f * d
+        val bh = 52f * d
+        var y = r.top + 246f * d
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Nächstes Level", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 22f * d) { startLevel(g.level + 1) }
+        y += bh + 12f * d
+        val half = (bw - 12f * d) / 2f
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + half, y + 46f * d), "Nochmal", 0xFFFFC857.toInt(), 0xFFE08A00.toInt(), 18f * d) { startLevel(g.level) }
+        button(c, RectF(r.left + 42f * d + half, y, r.left + 42f * d + 2 * half, y + 46f * d), "Menü", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 18f * d) { screen = Screen.MENU }
+        c.restore()
+    }
+
+    private fun drawLost(c: Canvas) {
+        val g = game ?: return
+        dim(c)
+        val h = 330f * d
+        val r = panel(c, h)
+        text(c, "Knapp daneben!", r.centerX(), r.top + 56f * d, 32f * d, 0xFFFF9AA8.toInt())
+        text(c, fmt(g.score), r.centerX(), r.top + 112f * d, 36f * d, 0xFFFFFFFF.toInt())
+        text(c, "Dir fehlen ${fmt(g.target - g.score)} Punkte", r.centerX(), r.top + 142f * d, 16f * d, 0xFFFFE9A8.toInt(), outline = false)
+        val bw = r.width() - 60f * d
+        val bh = 52f * d
+        var y = r.top + 170f * d
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Nochmal", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 24f * d) { startLevel(g.level) }
+        y += bh + 14f * d
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Hauptmenü", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 22f * d) { screen = Screen.MENU }
+        c.restore()
+    }
+
+    // ---------- Eingabe ----------
+    private fun cellAt(x: Float, y: Float): Pos? {
+        if (cell <= 0f) return null
+        val c = floor((x - boardX) / cell).toInt()
+        val r = floor((y - boardY) / cell).toInt()
+        return if (r in 0 until ROWS && c in 0 until COLS) Pos(r, c) else null
+    }
+
+    private fun buttonAt(x: Float, y: Float): Int {
+        for (i in buttons.indices.reversed()) if (buttons[i].rect.contains(x, y)) return i
+        return -1
+    }
+
+    private val canInput: Boolean get() = screen == Screen.PLAY && !turnActive && !ended && pending == null
+
+    private fun select(pos: Pos) {
+        val g = game ?: return
+        selected = pos
+        selectedId = g.board[pos]?.id ?: -1
+        haptic(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y
+                pressedIdx = buttonAt(e.x, e.y)
+                dragFrom = null
+                if (pressedIdx < 0 && canInput) {
+                    idle = 0f; hintIds = null
+                    dragFrom = cellAt(e.x, e.y)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val from = dragFrom
+                if (from != null && canInput) {
+                    val dx = e.x - cx(from.c.toFloat())
+                    val dy = e.y - cy(from.r.toFloat())
+                    if (max(abs(dx), abs(dy)) > cell * 0.35f) {
+                        val to = if (abs(dx) > abs(dy)) Pos(from.r, from.c + if (dx > 0) 1 else -1) else Pos(from.r + if (dy > 0) 1 else -1, from.c)
+                        dragFrom = null
+                        selected = null
+                        if (to.r in 0 until ROWS && to.c in 0 until COLS) startTurn(from, to)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val idx = pressedIdx
+                pressedIdx = -1
+                if (idx >= 0) {
+                    if (buttonAt(e.x, e.y) == idx && idx < buttons.size) buttons[idx].action()
+                } else {
+                    val from = dragFrom
+                    dragFrom = null
+                    if (from != null && canInput) {
+                        val s = selected
+                        if (s == null) select(from)
+                        else if (s == from) selected = null
+                        else if (s.isAdjacent(from)) startTurn(s, from)
+                        else select(from)
+                    }
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> { pressedIdx = -1; dragFrom = null }
+        }
+        return true
+    }
+
+    /** Zurück-Taste. True, wenn verbraucht. */
+    fun onBack(): Boolean {
+        return when (screen) {
+            Screen.PLAY -> { pauseGame(); true }
+            Screen.PAUSE -> { screen = Screen.PLAY; true }
+            Screen.WON, Screen.LOST -> { screen = Screen.MENU; true }
+            Screen.MENU -> false
+        }
+    }
+
+    /** Beim Verlassen der App automatisch pausieren. */
+    fun onPauseGame() {
+        pauseGame()
+        lastNanos = 0L
+    }
+
+    private fun pauseGame() {
+        if (screen != Screen.PLAY) return
+        screen = Screen.PAUSE
+        overlayT = 0f
+        pressedIdx = -1
+        dragFrom = null
+    }
+
+    private fun easeOutBack(t: Float): Float {
+        val c1 = 1.70158f
+        val c3 = c1 + 1f
+        val u = t.coerceIn(0f, 1f) - 1f
+        return 1f + c3 * u * u * u + c1 * u * u
+    }
+}

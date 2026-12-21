@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Wickelbonbon: Flügel links/rechts, Körper in der Mitte -->
+    <path android:fillColor="#FF8A1F" android:pathData="M40,54 L25,42 L25,66 Z" />
+    <path android:fillColor="#FF8A1F" android:pathData="M68,54 L83,42 L83,66 Z" />
+    <path android:fillColor="#FFD21F" android:pathData="M37,54a17,17 0 1,0 34,0a17,17 0 1,0 -34,0" />
+    <path android:fillColor="#FFF4A0" android:pathData="M44,46a7,4 -35 1,0 12,-3a7,4 -35 1,0 -12,3" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M45,60 L50,66 M54,57 L61,66" />
+</vector>

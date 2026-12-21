@@ -1,0 +1,233 @@
+package de.krichel.bonbonexplosion
+
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** Art eines Bonbons. Alles außer NORMAL ist ein Spezial-Bonbon. */
+enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE }
+
+class Candy(val id: Int, var color: Int, var kind: Kind = Kind.NORMAL) {
+    val isSpecial: Boolean get() = kind != Kind.NORMAL
+}
+
+data class Pos(val r: Int, val c: Int) {
+    fun isAdjacent(o: Pos): Boolean = abs(r - o.r) + abs(c - o.c) == 1
+}
+
+enum class EffectType { BEAM_H, BEAM_V, BLAST, CAKE_ZAP, COMBO }
+
+/** Visueller Effekt, den die Ansicht abspielen soll. */
+data class Effect(val type: EffectType, val pos: Pos, val color: Int = -1)
+
+/** Eine Reihe von mindestens 3 gleichfarbigen Bonbons. */
+class Run(val cells: List<Pos>, val horizontal: Boolean, val color: Int)
+
+/** Zusammenhängende (sich überschneidende) Reihen = ein Treffer. */
+class Group(val runs: List<Run>) {
+    val cells: Set<Pos> = runs.flatMapTo(LinkedHashSet()) { it.cells }
+    val color: Int get() = runs[0].color
+}
+
+data class Creation(val pos: Pos, val kind: Kind, val color: Int)
+
+class Expansion(val cells: LinkedHashSet<Pos>, val effects: List<Effect>, val triggered: Int)
+
+class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
+    val grid: Array<Array<Candy?>> = Array(rows) { arrayOfNulls<Candy>(cols) }
+    private var nextId = 1
+
+    fun create(color: Int, kind: Kind = Kind.NORMAL): Candy = Candy(nextId++, color, kind)
+    fun inside(r: Int, c: Int): Boolean = r in 0 until rows && c in 0 until cols
+    operator fun get(p: Pos): Candy? = grid[p.r][p.c]
+    operator fun set(p: Pos, v: Candy?) { grid[p.r][p.c] = v }
+
+    /** Farbe an der Stelle; -2 = leer, -1 = Torte (matcht nie). */
+    private fun colorAt(r: Int, c: Int): Int = grid[r][c]?.color ?: -2
+
+    fun swap(a: Pos, b: Pos) {
+        val t = grid[a.r][a.c]
+        grid[a.r][a.c] = grid[b.r][b.c]
+        grid[b.r][b.c] = t
+    }
+
+    /** Füllt das ganze Feld neu, ohne dass schon Dreierreihen entstehen. */
+    fun fillRandom() {
+        for (r in 0 until rows) for (c in 0 until cols) {
+            var color: Int
+            do {
+                color = rng.nextInt(numColors)
+            } while (wouldMatch(r, c, color))
+            grid[r][c] = create(color)
+        }
+    }
+
+    private fun wouldMatch(r: Int, c: Int, color: Int): Boolean {
+        if (c >= 2 && colorAt(r, c - 1) == color && colorAt(r, c - 2) == color) return true
+        if (r >= 2 && colorAt(r - 1, c) == color && colorAt(r - 2, c) == color) return true
+        return false
+    }
+
+    fun findRuns(): List<Run> {
+        val runs = ArrayList<Run>()
+        for (r in 0 until rows) {
+            var c = 0
+            while (c < cols) {
+                val col = colorAt(r, c)
+                var e = c
+                if (col >= 0) while (e + 1 < cols && colorAt(r, e + 1) == col) e++
+                if (col >= 0 && e - c + 1 >= 3) runs.add(Run((c..e).map { Pos(r, it) }, true, col))
+                c = e + 1
+            }
+        }
+        for (c in 0 until cols) {
+            var r = 0
+            while (r < rows) {
+                val col = colorAt(r, c)
+                var e = r
+                if (col >= 0) while (e + 1 < rows && colorAt(e + 1, c) == col) e++
+                if (col >= 0 && e - r + 1 >= 3) runs.add(Run((r..e).map { Pos(it, c) }, false, col))
+                r = e + 1
+            }
+        }
+        return runs
+    }
+
+    fun groupRuns(runs: List<Run>): List<Group> {
+        val groups = ArrayList<MutableList<Run>>()
+        for (run in runs) {
+            val touching = groups.filter { g -> g.any { o -> o.cells.any { it in run.cells } } }
+            val merged = ArrayList<Run>()
+            for (t in touching) { merged.addAll(t); groups.remove(t) }
+            merged.add(run)
+            groups.add(merged)
+        }
+        return groups.map { Group(it) }
+    }
+
+    fun hasRuns(): Boolean = findRuns().isNotEmpty()
+
+    /** Ist dieser Tausch erlaubt? (ohne etwas zu verändern) */
+    fun swapIsValid(a: Pos, b: Pos): Boolean {
+        val ca = this[a] ?: return false
+        val cb = this[b] ?: return false
+        if (ca.kind == Kind.CAKE || cb.kind == Kind.CAKE) return true
+        if (ca.isSpecial && cb.isSpecial) return true
+        swap(a, b)
+        val ok = hasRuns()
+        swap(a, b)
+        return ok
+    }
+
+    /** Alle erlaubten Züge (je Nachbar rechts/unten). */
+    fun allMoves(): List<Pair<Pos, Pos>> {
+        val moves = ArrayList<Pair<Pos, Pos>>()
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val a = Pos(r, c)
+            if (c + 1 < cols && swapIsValid(a, Pos(r, c + 1))) moves.add(a to Pos(r, c + 1))
+            if (r + 1 < rows && swapIsValid(a, Pos(r + 1, c))) moves.add(a to Pos(r + 1, c))
+        }
+        return moves
+    }
+
+    fun hasMove(): Boolean {
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val a = Pos(r, c)
+            if (c + 1 < cols && swapIsValid(a, Pos(r, c + 1))) return true
+            if (r + 1 < rows && swapIsValid(a, Pos(r + 1, c))) return true
+        }
+        return false
+    }
+
+    /** Alle Felder, die durch die Auslösung der Spezial-Bonbons mit aufgeräumt werden. */
+    fun expand(initial: Collection<Pos>, noTrigger: Set<Pos> = emptySet()): Expansion {
+        val cleared = LinkedHashSet<Pos>()
+        val queue = ArrayDeque<Pos>()
+        val effects = ArrayList<Effect>()
+        var triggered = 0
+
+        fun add(r: Int, c: Int) {
+            if (!inside(r, c) || grid[r][c] == null) return
+            val p = Pos(r, c)
+            if (cleared.add(p)) queue.addLast(p)
+        }
+
+        for (p in initial) add(p.r, p.c)
+        while (queue.isNotEmpty()) {
+            val p = queue.removeFirst()
+            val cd = grid[p.r][p.c] ?: continue
+            if (p in noTrigger) continue
+            when (cd.kind) {
+                Kind.NORMAL -> {}
+                Kind.STRIPE_H -> {
+                    triggered++
+                    effects.add(Effect(EffectType.BEAM_H, p, cd.color))
+                    for (c in 0 until cols) add(p.r, c)
+                }
+                Kind.STRIPE_V -> {
+                    triggered++
+                    effects.add(Effect(EffectType.BEAM_V, p, cd.color))
+                    for (r in 0 until rows) add(r, p.c)
+                }
+                Kind.BOMB -> {
+                    triggered++
+                    effects.add(Effect(EffectType.BLAST, p, cd.color))
+                    for (dr in -2..2) for (dc in -2..2) if (abs(dr) + abs(dc) <= 3) add(p.r + dr, p.c + dc)
+                }
+                Kind.CAKE -> {
+                    triggered++
+                    val target = randomColorOnBoard(cleared)
+                    effects.add(Effect(EffectType.CAKE_ZAP, p, target))
+                    if (target >= 0) for (r in 0 until rows) for (c in 0 until cols) {
+                        if (grid[r][c]?.color == target) add(r, c)
+                    }
+                }
+            }
+        }
+        return Expansion(cleared, effects, triggered)
+    }
+
+    private fun randomColorOnBoard(exclude: Set<Pos>): Int {
+        val present = ArrayList<Int>()
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val cd = grid[r][c] ?: continue
+            if (cd.color >= 0 && Pos(r, c) !in exclude && cd.color !in present) present.add(cd.color)
+        }
+        return if (present.isEmpty()) -1 else present[rng.nextInt(present.size)]
+    }
+
+    class Spawn(val candy: Candy, val col: Int, val row: Int, val startRow: Int)
+
+    /** Schwerkraft + Nachfüllen. Liefert die neu erschienenen Bonbons. */
+    fun applyGravity(): List<Spawn> {
+        val spawns = ArrayList<Spawn>()
+        for (c in 0 until cols) {
+            var write = rows - 1
+            for (r in rows - 1 downTo 0) {
+                val cd = grid[r][c] ?: continue
+                if (r != write) { grid[write][c] = cd; grid[r][c] = null }
+                write--
+            }
+            val n = write + 1
+            for (r in 0..write) {
+                val cd = create(rng.nextInt(numColors))
+                grid[r][c] = cd
+                spawns.add(Spawn(cd, c, r, r - n))
+            }
+        }
+        return spawns
+    }
+
+    /** Mischt die vorhandenen Bonbons, bis es keine Treffer gibt, aber einen Zug. */
+    fun shuffle() {
+        val candies = ArrayList<Candy>()
+        for (r in 0 until rows) for (c in 0 until cols) grid[r][c]?.let { candies.add(it) }
+        repeat(200) {
+            candies.shuffle(rng)
+            var i = 0
+            for (r in 0 until rows) for (c in 0 until cols) grid[r][c] = candies[i++]
+            if (!hasRuns() && hasMove()) return
+        }
+        // Notlösung: komplett neu befüllen
+        do { fillRandom() } while (!hasMove())
+    }
+}
