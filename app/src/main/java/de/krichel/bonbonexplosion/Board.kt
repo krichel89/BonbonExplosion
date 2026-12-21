@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /** Art eines Bonbons. Alles außer NORMAL ist ein Spezial-Bonbon. */
-enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE }
+enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE, FISH }
 
 /** locked > 0: Bonbon steckt im Käfig (nicht tauschbar; ein Treffer öffnet ihn). */
 class Candy(val id: Int, var color: Int, var kind: Kind = Kind.NORMAL, var locked: Int = 0) {
@@ -15,13 +15,13 @@ data class Pos(val r: Int, val c: Int) {
     fun isAdjacent(o: Pos): Boolean = abs(r - o.r) + abs(c - o.c) == 1
 }
 
-enum class EffectType { BEAM_H, BEAM_V, BLAST, CAKE_ZAP, COMBO }
+enum class EffectType { BEAM_H, BEAM_V, BLAST, CAKE_ZAP, COMBO, FISH }
 
 /** Visueller Effekt, den die Ansicht abspielen soll. */
-data class Effect(val type: EffectType, val pos: Pos, val color: Int = -1)
+data class Effect(val type: EffectType, val pos: Pos, val color: Int = -1, val targets: List<Pos> = emptyList())
 
 /** Eine Reihe von mindestens 3 gleichfarbigen Bonbons. */
-class Run(val cells: List<Pos>, val horizontal: Boolean, val color: Int)
+class Run(val cells: List<Pos>, val horizontal: Boolean, val color: Int, val square: Boolean = false)
 
 /** Zusammenhängende (sich überschneidende) Reihen = ein Treffer. */
 class Group(val runs: List<Run>) {
@@ -77,6 +77,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     private fun wouldMatch(r: Int, c: Int, color: Int): Boolean {
         if (c >= 2 && colorAt(r, c - 1) == color && colorAt(r, c - 2) == color) return true
         if (r >= 2 && colorAt(r - 1, c) == color && colorAt(r - 2, c) == color) return true
+        if (r >= 1 && c >= 1 && colorAt(r - 1, c) == color && colorAt(r, c - 1) == color && colorAt(r - 1, c - 1) == color) return true
         return false
     }
 
@@ -102,7 +103,19 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
                 r = e + 1
             }
         }
+        // 2x2-Blöcke gleicher Farbe (ergeben ein Fisch-Bonbon)
+        for (r in 0 until rows - 1) for (c in 0 until cols - 1) {
+            val col = colorAt(r, c)
+            if (col >= 0 && colorAt(r, c + 1) == col && colorAt(r + 1, c) == col && colorAt(r + 1, c + 1) == col)
+                runs.add(Run(listOf(Pos(r, c), Pos(r, c + 1), Pos(r + 1, c), Pos(r + 1, c + 1)), true, col, true))
+        }
         return runs
+    }
+
+    /** Position des Bonbons mit dieser Id (oder null). */
+    fun posOf(id: Int): Pos? {
+        for (r in 0 until rows) for (c in 0 until cols) if (grid[r][c]?.id == id) return Pos(r, c)
+        return null
     }
 
     fun groupRuns(runs: List<Run>): List<Group> {
@@ -186,6 +199,20 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
                     triggered++
                     effects.add(Effect(EffectType.BLAST, p, cd.color))
                     for (dr in -2..2) for (dc in -2..2) if (abs(dr) + abs(dc) <= 3) add(p.r + dr, p.c + dc)
+                }
+                Kind.FISH -> {
+                    triggered++
+                    // Fisch: die vier Nachbarfelder plus drei zufällige andere Bonbons
+                    for ((dr, dc) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) add(p.r + dr, p.c + dc)
+                    val pool = ArrayList<Pos>()
+                    for (r in 0 until rows) for (c in 0 until cols) {
+                        val q = Pos(r, c)
+                        if (grid[r][c] != null && q !in cleared) pool.add(q)
+                    }
+                    pool.shuffle(rng)
+                    val hit = pool.take(3)
+                    for (q in hit) add(q.r, q.c)
+                    effects.add(Effect(EffectType.FISH, p, cd.color, hit))
                 }
                 Kind.CAKE -> {
                     triggered++

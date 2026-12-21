@@ -20,6 +20,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -74,6 +75,9 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private var turnActive = false
     private var gravityPhase = false
     private var ended = false
+    private var finaleOn = false
+    private val finaleQueue = ArrayList<Int>()
+    private var wonFrom = 0
     private var pending: (() -> Unit)? = null
 
     private val vis = HashMap<Int, Vis>()
@@ -183,6 +187,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
         menuLevel = level
         screen = Screen.PLAY
         ended = false
+        finaleOn = false
+        finaleQueue.clear()
         displayScore = 0f
         selected = null
         hintIds = null
@@ -258,8 +264,10 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val g = game ?: return
         gravityPhase = false
         syncVisuals(false)
-        when (g.endTurn()) {
-            Outcome.WON -> finishLevel(true)
+        val out = g.endTurn()
+        if (finaleOn) { nextFinale(); return }
+        when (out) {
+            Outcome.WON -> startFinale()
             Outcome.LOST -> finishLevel(false)
             Outcome.SHUFFLED -> {
                 showBanner("Neu gemischt!")
@@ -275,11 +283,85 @@ class GameView(context: Context, private val store: Store, private val versionNa
         idle = 0f
     }
 
+    /** Finale: Joker fallen herein und werden nacheinander ausgelöst, danach platzt der Rest. */
+    private fun startFinale() {
+        val g = game ?: return
+        finaleOn = true
+        ended = true
+        turnActive = true
+        showBanner("Finale!")
+        haptic(HapticFeedbackConstants.LONG_PRESS)
+        val drops = g.dropJokers(min(8, max(3, g.movesLeft)))
+        finaleQueue.clear()
+        for ((i, pr) in drops.withIndex()) {
+            val (oldId, cr) = pr
+            vis.remove(oldId)?.let { burst(cx(it.x), cy(it.y), cr.candy.color, 8) }
+            vis[cr.candy.id] = Vis(cr.candy, cr.pos.c.toFloat(), -2f - i * 1.1f)
+            finaleQueue.add(cr.candy.id)
+        }
+        gravityPhase = true
+        waitSettled { gravityPhase = false; later(350) { nextFinale() } }
+    }
+
+    private fun nextFinale() {
+        val g = game ?: return
+        while (finaleQueue.isNotEmpty()) {
+            val id = finaleQueue.removeAt(0)
+            val pos = g.board.posOf(id) ?: continue
+            if (!g.triggerAt(pos)) continue
+            gravityPhase = false
+            later(180) { resolveLoop() }
+            return
+        }
+        megaPop()
+    }
+
+    /** Alles, was übrig ist, platzt Reihe für Reihe; Zugbonus zählt die Punkte hoch. */
+    private fun megaPop() {
+        val g = game ?: return
+        gravityPhase = false
+        wonFrom = g.score
+        var t = 0
+        for (r in ROWS - 1 downTo 0) {
+            val row = r
+            later(t) {
+                var n = 0
+                for (c in 0 until COLS) {
+                    val cd = g.board.grid[row][c] ?: continue
+                    val v = vis.remove(cd.id)
+                    val x = v?.x ?: c.toFloat()
+                    val y = v?.y ?: row.toFloat()
+                    dying.add(Dying(cd, x, y, null))
+                    burst(cx(x), cy(y), cd.color, 10, true)
+                    n++
+                }
+                if (n > 0) {
+                    g.addBonus(n * 40)
+                    popups.add(Popup("+${n * 40}", boardX + boardW / 2f, cy(row.toFloat()), 22f * d))
+                    shake = max(shake, 6f * d)
+                    haptic(HapticFeedbackConstants.CLOCK_TICK)
+                }
+            }
+            t += 150
+        }
+        later(t + 150) {
+            val bonus = g.movesLeft * 150
+            if (bonus > 0) {
+                g.addBonus(bonus)
+                showBanner("Zugbonus +${fmt(bonus)}")
+            }
+            flash = 0.6f
+            shake = max(shake, 16f * d)
+            confetti()
+            finishLevel(true)
+        }
+    }
+
     private fun finishLevel(won: Boolean) {
         val g = game ?: return
         ended = true
         turnActive = true
-        showBanner(if (won) "Geschafft!" else "Keine Züge mehr!")
+        if (!won) showBanner("Keine Züge mehr!")
         if (won) {
             store.record(g.level, g.stars(), g.score)
             if (g.level >= store.unlocked) store.unlocked = g.level + 1
@@ -287,7 +369,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         } else {
             store.record(g.level, 0, g.score)
         }
-        later(if (won) 900 else 700) {
+        later(if (won) 1700 else 700) {
             screen = if (won) Screen.WON else Screen.LOST
             overlayT = 0f
             if (won) confetti()
@@ -332,6 +414,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             when (cr.candy.kind) {
                 Kind.CAKE -> showBanner("Torte!")
                 Kind.BOMB -> showBanner("Bonbon-Bombe!")
+                Kind.FISH -> showBanner("Fisch-Bonbon!")
                 Kind.STRIPE_H, Kind.STRIPE_V -> if (res.cascade < 2) showBanner("Streifen-Bonbon!")
                 else -> {}
             }
@@ -364,6 +447,10 @@ class GameView(context: Context, private val store: Store, private val versionNa
                     val targets = res.cleared.filter { it.candy.color == e.color && it.pos != e.pos }.map { it.pos }
                     fxs.add(Fx(e.type, e.pos.r, e.pos.c, e.color, targets))
                     shake = max(shake, 9f * d)
+                }
+                EffectType.FISH -> {
+                    fxs.add(Fx(EffectType.CAKE_ZAP, e.pos.r, e.pos.c, e.color, e.targets))
+                    shake = max(shake, 8f * d)
                 }
                 EffectType.COMBO -> {
                     flash = 0.45f
@@ -443,8 +530,13 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val g = game
         var moving = false
         if (g != null) {
-            displayScore += (g.score - displayScore) * (1f - exp(-8f * dt))
-            if (abs(g.score - displayScore) < 0.6f) displayScore = g.score.toFloat()
+            if (finaleOn) {
+                val diff = g.score - displayScore
+                displayScore += sign(diff) * min(abs(diff), max(500f, abs(diff) * 1.1f) * dt)
+            } else {
+                displayScore += (g.score - displayScore) * (1f - exp(-8f * dt))
+                if (abs(g.score - displayScore) < 0.6f) displayScore = g.score.toFloat()
+            }
             val kx = 1f - exp(-22f * dt)
             for (r in 0 until ROWS) for (c in 0 until COLS) {
                 val cd = g.board.grid[r][c] ?: continue
@@ -914,7 +1006,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                     c.drawCircle(cx(t.c.toFloat()), cy(t.r.toFloat()), cell * 0.3f * (1f - u * 0.5f), p)
                 }
             }
-            EffectType.COMBO -> {}
+            EffectType.COMBO, EffectType.FISH -> {}
         }
     }
 
@@ -1096,7 +1188,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
             val s = if (t < 0f) 0f else easeOutBack(min(1f, t / 0.3f))
             drawStar(c, r.centerX() + (i - 1) * 62f * d, r.top + 120f * d - (if (i == 1) 10f * d else 0f), 27f * d, stars > i, s)
         }
-        text(c, fmt(g.score), r.centerX(), r.top + 196f * d, 36f * d, 0xFFFFFFFF.toInt())
+        val shown = if (overlayT < 1.3f) wonFrom + ((g.score - wonFrom) * easeOutCubic(overlayT / 1.3f)).toInt() else g.score
+        text(c, fmt(shown), r.centerX(), r.top + 196f * d, 36f * d, 0xFFFFFFFF.toInt())
         text(c, if (g.config.hasIce) "Alles Eis zerschlagen! ${g.movesLeft} Züge übrig" else "Ziel ${fmt(g.target)} erreicht! ${g.movesLeft} Züge übrig", r.centerX(), r.top + 222f * d, 15f * d, 0xFFFFE9A8.toInt(), outline = false)
         val bw = r.width() - 60f * d
         val bh = 52f * d
@@ -1220,6 +1313,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
         pressedIdx = -1
         dragFrom = null
     }
+
+    private fun easeOutCubic(t: Float): Float { val u = 1f - t.coerceIn(0f, 1f); return 1f - u * u * u }
 
     private fun easeOutBack(t: Float): Float {
         val c1 = 1.70158f

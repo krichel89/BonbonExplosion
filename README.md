@@ -8,6 +8,7 @@ Match-3-Spiel für Android (Kotlin, ohne Fremdbibliotheken). Bonbons tauschen, d
 |---|---|
 | 3 in einer Reihe | verschwinden |
 | 4 in einer Reihe | **Streifen-Bonbon** (räumt Reihe bzw. Spalte ab; Streifen zeigt die Richtung) |
+| 2×2-Block gleicher Farbe | **Fisch-Bonbon** (räumt die 4 Nachbarfelder und 3 weitere zufällige Bonbons) |
 | L- oder T-Form | **Bonbon-Bombe** (goldener Funkelstern, sprengt ein 5×5-Feld ohne Ecken) |
 | 5 in einer Reihe | **Torte** (getauscht mit einem Bonbon: räumt alle dieser Farbe ab) |
 
@@ -49,3 +50,6 @@ Lokal: Ordner in Android Studio öffnen (benötigt Gradle ≥ 8.9) oder `gradle 
 - `MainActivity.kt`: Vollbild, Pause beim Verlassen, Zurück-Taste
 
 Balance anpassen: `LevelConfig` in `Game.kt` (Zugtabelle `MOVES`, Eisgröße `iceBudget`, Käfige, Punkteziel).
+
+## Finale
+Ist das Ziel erreicht, fallen Joker (Streifen, Bomben, Fische) herein und lösen nacheinander aus; danach platzt der Rest Reihe für Reihe (+40 je Bonbon), übrige Züge geben +150 je Zug, und die Punkte zählen hoch.

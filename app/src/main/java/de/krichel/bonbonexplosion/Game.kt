@@ -250,6 +250,10 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
 
         if (!ca.isSpecial || !cb.isSpecial) return null
         effects.add(Effect(EffectType.COMBO, b))
+        if (ca.kind == Kind.FISH || cb.kind == Kind.FISH) {   // Fisch + Spezial: beide lösen aus
+            cells.add(a); cells.add(b)
+            return Combo(cells, emptySet(), effects)
+        }
         val bothStripes = ca.kind != Kind.BOMB && cb.kind != Kind.BOMB
         val bothBombs = ca.kind == Kind.BOMB && cb.kind == Kind.BOMB
         val half = when {
@@ -335,17 +339,23 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     }
 
     private fun planCreation(g: Group, prefer: List<Pos>): Creation? {
-        val longest = g.runs.maxByOrNull { it.cells.size } ?: return null
+        val lines = g.runs.filter { !it.square }
+        if (lines.isEmpty()) {   // nur ein 2x2-Block: Fisch-Bonbon
+            val cells = g.runs.flatMap { it.cells }
+            val pos = prefer.firstOrNull { it in cells } ?: cells.first()
+            return Creation(pos, Kind.FISH, g.color)
+        }
+        val longest = lines.maxByOrNull { it.cells.size } ?: return null
         val n = longest.cells.size
-        val hasH = g.runs.any { it.horizontal }
-        val hasV = g.runs.any { !it.horizontal }
+        val hasH = lines.any { it.horizontal }
+        val hasV = lines.any { !it.horizontal }
         if (n >= 5) {
             val pos = prefer.firstOrNull { it in longest.cells } ?: longest.cells[n / 2]
             return Creation(pos, Kind.CAKE, -1)
         }
         if (hasH && hasV) {
-            val h = g.runs.filter { it.horizontal }.flatMap { it.cells }.toSet()
-            val v = g.runs.filter { !it.horizontal }.flatMap { it.cells }.toSet()
+            val h = lines.filter { it.horizontal }.flatMap { it.cells }.toSet()
+            val v = lines.filter { !it.horizontal }.flatMap { it.cells }.toSet()
             val junction = h.intersect(v)
             if (junction.isNotEmpty()) {
                 val pos = prefer.firstOrNull { it in junction } ?: junction.first()
@@ -375,6 +385,38 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         }
         return Outcome.CONTINUE
     }
+
+    /** Finale: lässt bis zu [n] Joker (Spezial-Bonbons) auf zufällige freie Felder fallen. Liefert (alte Id, neues Bonbon). */
+    fun dropJokers(n: Int): List<Pair<Int, Created>> {
+        val cells = ArrayList<Pos>()
+        for (r in 0 until ROWS) for (c in 0 until COLS) {
+            val cd = board.grid[r][c] ?: continue
+            if (cd.kind == Kind.NORMAL && cd.locked == 0) cells.add(Pos(r, c))
+        }
+        cells.shuffle(rng)
+        val kinds = listOf(Kind.STRIPE_H, Kind.STRIPE_V, Kind.BOMB, Kind.FISH)
+        val out = ArrayList<Pair<Int, Created>>()
+        for ((i, p) in cells.take(n).withIndex()) {
+            val old = board[p] ?: continue
+            val nw = board.create(old.color, kinds[(i + rng.nextInt(kinds.size)) % kinds.size])
+            board[p] = nw
+            out.add(old.id to Created(nw, p))
+        }
+        return out
+    }
+
+    /** Finale: löst das Spezial-Bonbon an dieser Stelle aus (danach [resolveStep] aufrufen). */
+    fun triggerAt(pos: Pos): Boolean {
+        val cd = board[pos] ?: return false
+        if (!cd.isSpecial) return false
+        forced = Combo(setOf(pos), emptySet(), emptyList())
+        cascade = 0
+        lastSwap = null
+        return true
+    }
+
+    /** Zusatzpunkte (Finale). */
+    fun addBonus(points: Int) { score += points }
 
     /** Ein möglicher Zug als Tipp. */
     fun findHint(): Pair<Pos, Pos>? {

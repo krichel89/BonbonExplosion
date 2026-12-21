@@ -20,6 +20,7 @@ class GameTest {
                 'h' -> b.create(0, Kind.STRIPE_H)
                 'v' -> b.create(0, Kind.STRIPE_V)
                 'B' -> b.create(0, Kind.BOMB)
+                'F' -> b.create(0, Kind.FISH)
                 else -> b.create(ch - '0')
             }
         }
@@ -413,6 +414,59 @@ class GameTest {
             var wins = 0
             for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
             assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)
+        }
+    }
+
+    @Test
+    fun squareMakesFish() {
+        val g = Game(1, 5L)
+        val rows = emptyRows()
+        rows[3] = rows[3].replaceRange(2, 4, "33")
+        rows[4] = rows[4].replaceRange(2, 4, "33")
+        load(g, *rows)
+        assertTrue(g.board.hasRuns())
+        val st = g.resolveStep()!!
+        assertEquals(4, st.cleared.size)
+        assertEquals(1, st.created.size)
+        assertEquals(Kind.FISH, st.created[0].candy.kind)
+    }
+
+    @Test
+    fun fishClearsNeighboursAndThreeMore() {
+        val g = Game(1, 6L)
+        val rows = emptyRows()
+        rows[4] = rows[4].replaceRange(4, 5, "F")
+        load(g, *rows)
+        val e = g.board.expand(listOf(Pos(4, 4)))
+        assertEquals(1 + 4 + 3, e.cells.size)
+        assertEquals(1, e.triggered)
+        assertEquals(3, e.effects[0].targets.size)
+    }
+
+    @Test
+    fun startBoardsHaveNoSquares() {
+        repeat(100) { seed ->
+            val g = Game(3, seed.toLong())
+            assertTrue(g.board.findRuns().none { it.square })
+        }
+    }
+
+    @Test
+    fun finaleDropsJokersAndTerminates() {
+        repeat(30) { seed ->
+            val g = Game(2, seed.toLong())
+            val drops = g.dropJokers(6)
+            assertEquals(6, drops.size)
+            assertTrue(drops.all { it.second.candy.isSpecial })
+            val before = g.score
+            for ((_, cr) in drops) {
+                val pos = g.board.posOf(cr.candy.id) ?: continue
+                if (!g.triggerAt(pos)) continue
+                var guard = 0
+                while (g.resolveStep() != null) { g.applyGravity(); assertTrue(guard++ < 200) }
+            }
+            assertTrue(g.score > before)
+            assertFalse(g.board.hasRuns())
         }
     }
 }

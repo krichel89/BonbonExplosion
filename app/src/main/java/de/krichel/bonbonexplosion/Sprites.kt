@@ -34,7 +34,7 @@ class Sprites(private val size: Int) {
         const val NUM_COLORS = 6
     }
 
-    private val candies = Array(NUM_COLORS) { arrayOfNulls<Bitmap>(4) }
+    private val candies = Array(NUM_COLORS) { arrayOfNulls<Bitmap>(5) }
     val cake: Bitmap = renderCake()
     val aura: Bitmap = renderAura()
 
@@ -44,6 +44,7 @@ class Sprites(private val size: Int) {
             Kind.NORMAL -> 0
             Kind.STRIPE_H -> 1
             Kind.STRIPE_V -> 2
+            Kind.FISH -> 4
             else -> 3
         }
         val col = color.coerceIn(0, NUM_COLORS - 1)
@@ -154,6 +155,15 @@ class Sprites(private val size: Int) {
         cv.drawCircle(-R * 0.05f, -R * 0.62f, R * 0.06f, white)
         cv.restore()
 
+        if (kind == Kind.FISH) {
+            // 2x2-Block als Erkennungszeichen: weißer Rahmen und vier Punkte
+            val w = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = R * 0.1f; this.color = 0xFFFFFFFF.toInt(); strokeCap = Paint.Cap.ROUND
+            }
+            cv.drawRoundRect(RectF(-R * 0.5f, -R * 0.5f, R * 0.5f, R * 0.5f), R * 0.14f, R * 0.14f, w)
+            w.style = Paint.Style.FILL
+            for (sx in floatArrayOf(-0.25f, 0.25f)) for (sy in floatArrayOf(-0.25f, 0.25f)) cv.drawCircle(sx * R, sy * R, R * 0.12f, w)
+        }
         if (kind == Kind.BOMB) {
             val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
