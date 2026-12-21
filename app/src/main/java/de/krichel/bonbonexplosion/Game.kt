@@ -6,23 +6,99 @@ import kotlin.random.Random
 const val ROWS = 8
 const val COLS = 8
 
-data class LevelConfig(val level: Int, val moves: Int, val target: Int, val colors: Int) {
+/**
+ * Ein Level. Drei Arten:
+ *  - Punkte-Level (Level 1 und jedes 4.): Zielpunkte erreichen
+ *  - Eis-Level (alle anderen): alles Eis unter den Bonbons wegräumen
+ * Ab Level 5 stecken zusätzlich Bonbons in Käfigen; ab Level 7 gibt es Eis mit 2, ab Level 13 mit 3 Schichten.
+ */
+class LevelConfig(
+    val level: Int,
+    val moves: Int,
+    val target: Int,
+    val colors: Int,
+    val ice: Array<IntArray>,
+    val cages: Int
+) {
+    val iceTotal: Int get() = ice.sumOf { it.sum() }
+    val hasIce: Boolean get() = iceTotal > 0
+
     companion object {
+        /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
+        private val MOVES = intArrayOf(
+            0, 22, 22, 22, 22, 27, 31, 32, 33, 32, 34, 32, 33, 33, 35, 35, 36, 35, 36, 36,
+            38, 38, 39, 38, 37, 36, 35, 36, 37, 38, 38
+        )
+
+        fun movesFor(l: Int): Int = if (l < MOVES.size) MOVES[l] else min(40, MOVES[MOVES.size - 1] + (l - MOVES.size + 1) / 3)
+
+        fun isScoreLevel(l: Int): Boolean = l == 1 || l % 4 == 0
+
         fun of(level: Int): LevelConfig {
             val l = level.coerceAtLeast(1)
-            // Zielwerte per Simulation kalibriert (Zufallsspieler: ~7500 Punkte bei 5 Farben, ~5000 bei 6 Farben)
-            val target = if (l <= 3) 2500 + 800 * (l - 1) else 4400 + 600 * (l - 4) + 15 * (l - 4) * (l - 4)
-            return LevelConfig(
-                level = l,
-                moves = min(30, 24 + l / 2),
-                target = target,
-                colors = if (l <= 3) 5 else 6
-            )
+            val score = isScoreLevel(l)
+            val moves = movesFor(l)
+            val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) / 50) * 50
+            val cages = when {
+                score -> if (l >= 8) min(6, (l - 4) / 2) else 0
+                else -> if (l >= 5) min(8, (l - 3) / 2) else 0
+            }
+            return LevelConfig(l, moves, target, if (l <= 3) 5 else 6, if (score) emptyIce() else iceLayout(l), cages)
+        }
+
+        private fun emptyIce() = Array(ROWS) { IntArray(COLS) }
+
+        /** Eisfeld des Levels; wächst mit dem Level, ab Level 7 und 13 mit mehr Schichten in der Mitte. */
+        fun iceLayout(level: Int): Array<IntArray> {
+            val reach = min(4, 2 + level / 4)
+            val pattern = (level * 5 + level / 4) % 6
+            val ice = emptyIce()
+            for (r in 0 until ROWS) for (c in 0 until COLS) {
+                val depth = min(min(r, c), min(ROWS - 1 - r, COLS - 1 - c))
+                val dr = Math.abs(2 * r - (ROWS - 1))
+                val dc = Math.abs(2 * c - (COLS - 1))
+                val on = when (pattern) {
+                    0 -> r >= ROWS - (reach + 1)                                 // Boden
+                    1 -> dr + dc <= 2 * reach + 3                                // Raute
+                    2 -> depth in 1..2                                                // Rahmen (nach innen versetzt)
+                    3 -> depth >= 4 - reach                                      // Mitte
+                    4 -> (c % 3 != 0) && r >= ROWS - (reach + 3)                 // Streifen
+                    else -> (r + c) % 2 == 0 && r >= ROWS - (reach + 4)          // Schachbrett
+                }
+                // Eis direkt am Spielfeldrand ist kaum zu räumen: der äußerste Rand bleibt eisfrei
+                if (on && depth >= 1) {
+                    var layers = 1
+                    if (level >= 7 && depth >= 2) layers++
+                    if (level >= 13 && depth >= 3) layers++
+                    ice[r][c] = layers
+                }
+            }
+            trimToBudget(ice, level)
+            return ice
+        }
+
+        /** Obergrenze der Eisschichten je Level. Gekürzt wird von den Ecken/Rändern her, denn dort ist Eis am schwersten zu räumen. */
+        fun iceBudget(level: Int): Int = min(48, 12 + 2 * level)
+
+        private fun trimToBudget(ice: Array<IntArray>, level: Int) {
+            var total = ice.sumOf { it.sum() }
+            val budget = iceBudget(level)
+            if (total <= budget) return
+            val rnd = Random(level * 31L + 7)
+            val cells = ArrayList<Pos>()
+            for (r in 0 until ROWS) for (c in 0 until COLS) if (ice[r][c] > 0) cells.add(Pos(r, c))
+            cells.shuffle(rnd)
+            cells.sortByDescending { Math.abs(2 * it.r - (ROWS - 1)) + Math.abs(2 * it.c - (COLS - 1)) }
+            for (p in cells) {
+                if (total <= budget) break
+                total -= ice[p.r][p.c]
+                ice[p.r][p.c] = 0
+            }
         }
     }
 }
 
-enum class SwapResult { NOT_ADJACENT, NO_MATCH, OK }
+enum class SwapResult { NOT_ADJACENT, NO_MATCH, LOCKED, OK }
 enum class Outcome { CONTINUE, SHUFFLED, WON, LOST }
 
 class ClearedCandy(val candy: Candy, val pos: Pos, val mergeTo: Pos?)
@@ -34,12 +110,17 @@ class StepResult(
     val effects: List<Effect>,
     val points: Int,
     val cascade: Int,
-    val combo: Boolean
+    val combo: Boolean,
+    val iceHits: List<Pos> = emptyList(),      // Felder, auf denen eine Eisschicht abgetragen wurde
+    val iceBroken: List<Pos> = emptyList(),    // davon: Eis jetzt ganz weg
+    val cagesBroken: List<Pos> = emptyList()   // geöffnete Käfige
 )
 
 private class Combo(val cells: Set<Pos>, val noTrigger: Set<Pos>, val effects: List<Effect>)
 
-class Game(val level: Int, seed: Long = System.nanoTime()) {
+class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
+    constructor(level: Int, seed: Long = System.nanoTime()) : this(level, seed, false)
+
     val config: LevelConfig = LevelConfig.of(level)
     val rng: Random = Random(seed)
     val board = Board(ROWS, COLS, config.colors, rng)
@@ -47,7 +128,7 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
     var score = 0
         private set
     var movesLeft = config.moves
-        private set
+        internal set
     var cascade = 0
         private set
     var lastSwap: Pair<Pos, Pos>? = null
@@ -56,17 +137,51 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
     private var forced: Combo? = null
 
     init {
-        do { board.fillRandom() } while (!board.hasMove())
+        if (!empty) {
+            for (r in 0 until ROWS) for (c in 0 until COLS) board.ice[r][c] = config.ice[r][c]
+            do {
+                board.fillRandom()
+                placeCages()
+            } while (!board.hasMove())
+        }
+    }
+
+    private fun placeCages() {
+        var left = config.cages
+        var guard = 0
+        while (left > 0 && guard++ < 500) {
+            val cd = board.grid[rng.nextInt(ROWS)][rng.nextInt(COLS)] ?: continue
+            if (cd.locked == 0) { cd.locked = 1; left-- }
+        }
+    }
+
+    /** Unabhängige Kopie (für Bots/Simulationen). */
+    fun copy(seed: Long): Game {
+        val g = Game(level, seed, true)
+        g.board.copyFrom(board)
+        g.score = score
+        g.movesLeft = movesLeft
+        g.cascade = cascade
+        g.lastSwap = lastSwap
+        g.forced = forced
+        return g
     }
 
     val target: Int get() = config.target
-    val targetReached: Boolean get() = score >= config.target
 
-    fun stars(): Int = when {
-        score >= config.target * 2 -> 3
-        score * 2 >= config.target * 3 -> 2
-        score >= config.target -> 1
-        else -> 0
+    /** Alle Ziele des Levels erreicht (Punkte und Eis)? Dann ist das Level geschafft. */
+    val goalsMet: Boolean get() = score >= config.target && board.iceLeft() == 0
+    val targetReached: Boolean get() = goalsMet
+
+    /** Sterne nach übrig gebliebenen Zügen: 1 = geschafft, 2 = ≥15 %, 3 = ≥40 % der Züge übrig. */
+    fun stars(): Int {
+        if (!goalsMet) return 0
+        val ratio = movesLeft.toFloat() / config.moves
+        return when {
+            ratio >= 0.4f -> 3
+            ratio >= 0.15f -> 2
+            else -> 1
+        }
     }
 
     /**
@@ -76,8 +191,11 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
     fun trySwap(a: Pos, b: Pos): SwapResult {
         if (!a.isAdjacent(b)) return SwapResult.NOT_ADJACENT
         if (!board.inside(a.r, a.c) || !board.inside(b.r, b.c)) return SwapResult.NOT_ADJACENT
-        if (board[a] == null || board[b] == null) return SwapResult.NOT_ADJACENT
+        val ca0 = board[a]
+        val cb0 = board[b]
+        if (ca0 == null || cb0 == null) return SwapResult.NOT_ADJACENT
         if (movesLeft <= 0) return SwapResult.NOT_ADJACENT
+        if (ca0.locked > 0 || cb0.locked > 0) return SwapResult.LOCKED
 
         board.swap(a, b)
         val combo = buildCombo(a, b)
@@ -117,7 +235,7 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
             cells.add(a); cells.add(b)
             for (r in 0 until rows) for (c in 0 until cols) {
                 val cd = board.grid[r][c] ?: continue
-                if (cd.color != color) continue
+                if (cd.color != color || cd.locked > 0) continue
                 // Torte + Streifen/Bombe: ALLE Bonbons der Farbe werden zu dieser Spezialart
                 when (other.kind) {
                     Kind.STRIPE_H, Kind.STRIPE_V ->
@@ -185,10 +303,24 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
 
         val exp = board.expand(initial, noTrigger)
         val cleared = ArrayList<ClearedCandy>()
+        val iceHits = ArrayList<Pos>()
+        val iceBroken = ArrayList<Pos>()
+        val cagesBroken = ArrayList<Pos>()
+        val creationPos = creations.map { it.pos }.toSet()
         for (p in exp.cells) {
             val cd = board[p] ?: continue
+            if (cd.locked > 0 && p !in creationPos) {   // Käfig öffnen, Bonbon bleibt liegen
+                cd.locked--
+                cagesBroken.add(p)
+                continue
+            }
             cleared.add(ClearedCandy(cd, p, merge[p]))
             board[p] = null
+            if (board.ice[p.r][p.c] > 0) {
+                board.ice[p.r][p.c]--
+                iceHits.add(p)
+                if (board.ice[p.r][p.c] == 0) iceBroken.add(p)
+            }
         }
         val created = ArrayList<Created>()
         for (cr in creations) {
@@ -197,9 +329,9 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
             created.add(Created(cd, cr.pos))
         }
 
-        val points = exp.cells.size * 20 * cascade + exp.triggered * 50
+        val points = cleared.size * 20 * cascade + exp.triggered * 50
         score += points
-        return StepResult(cleared, created, extra + exp.effects, points, cascade, f != null)
+        return StepResult(cleared, created, extra + exp.effects, points, cascade, f != null, iceHits, iceBroken, cagesBroken)
     }
 
     private fun planCreation(g: Group, prefer: List<Pos>): Creation? {
@@ -235,7 +367,8 @@ class Game(val level: Int, seed: Long = System.nanoTime()) {
     fun endTurn(): Outcome {
         cascade = 0
         forced = null
-        if (movesLeft <= 0) return if (score >= config.target) Outcome.WON else Outcome.LOST
+        if (goalsMet) return Outcome.WON
+        if (movesLeft <= 0) return Outcome.LOST
         if (!board.hasMove()) {
             board.shuffle()
             return Outcome.SHUFFLED

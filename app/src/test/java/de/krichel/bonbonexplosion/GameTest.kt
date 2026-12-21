@@ -40,10 +40,27 @@ class GameTest {
 
     @Test
     fun levelsGetHarder() {
-        assertTrue(LevelConfig.of(2).target > LevelConfig.of(1).target)
-        assertTrue(LevelConfig.of(10).target > LevelConfig.of(9).target)
+        assertEquals(0, LevelConfig.of(1).iceTotal)
+        assertTrue(LevelConfig.of(1).target > 0)
+        assertTrue(LevelConfig.of(8).target > LevelConfig.of(4).target)
+        assertTrue(LevelConfig.of(12).target > LevelConfig.of(8).target)
         assertEquals(5, LevelConfig.of(1).colors)
         assertEquals(6, LevelConfig.of(5).colors)
+        assertTrue(LevelConfig.of(30).cages > LevelConfig.of(5).cages)
+        assertTrue(LevelConfig.of(19).iceTotal > LevelConfig.of(3).iceTotal)
+        for (l in 1..80) {
+            val c = LevelConfig.of(l)
+            assertTrue(c.moves in 20..40)
+            assertTrue(c.iceTotal <= LevelConfig.iceBudget(l))
+            // Eis nie am äußersten Rand, Ziel immer vorhanden (Punkte oder Eis)
+            for (r in 0 until ROWS) for (col in 0 until COLS)
+                if (r == 0 || col == 0 || r == ROWS - 1 || col == COLS - 1) assertEquals(0, c.ice[r][col])
+            assertTrue(c.target > 0 || c.hasIce)
+            assertEquals(LevelConfig.isScoreLevel(l), !c.hasIce)
+        }
+        // ab Level 7 gibt es zweilagiges, ab Level 13 dreilagiges Eis
+        assertTrue(LevelConfig.of(11).ice.any { row -> row.any { it >= 2 } })
+        assertTrue(LevelConfig.of(14).ice.any { row -> row.any { it >= 3 } })
     }
 
     @Test
@@ -277,7 +294,7 @@ class GameTest {
                 assertTrue(g.board.hasMove())
                 turns++
             }
-            assertEquals(g.movesLeft <= 0, g.endTurn().let { it == Outcome.WON || it == Outcome.LOST })
+            assertTrue(g.goalsMet || g.movesLeft <= 0 || turns >= 200)
         }
     }
 
@@ -287,5 +304,115 @@ class GameTest {
         assertEquals(0, g.stars())
         assertEquals(g.config.moves, g.movesLeft)
         assertFalse(g.targetReached)
+    }
+
+    @Test
+    fun clearingCandiesBreaksIceLayerByLayer() {
+        val g = Game(2, 20)
+        load(g, *emptyRows())
+        val b = g.board
+        for (r in 0 until ROWS) for (c in 0 until COLS) b.ice[r][c] = 0
+        b.ice[7][0] = 2; b.ice[7][1] = 1
+        b.grid[7][0] = b.create(4); b.grid[7][1] = b.create(4); b.grid[7][2] = b.create(0); b.grid[7][3] = b.create(4)
+        b.grid[6][2] = b.create(4)
+        assertEquals(SwapResult.OK, g.trySwap(Pos(6, 2), Pos(7, 2)))
+        val step = g.resolveStep()!!
+        assertEquals(2, step.iceHits.size)
+        assertEquals(1, b.ice[7][0])       // 2 Schichten -> 1 übrig
+        assertEquals(0, b.ice[7][1])
+        assertTrue(step.iceBroken.contains(Pos(7, 1)))
+        assertFalse(step.iceBroken.contains(Pos(7, 0)))
+    }
+
+    @Test
+    fun cagedCandyCannotBeSwappedButOpensOnMatch() {
+        val g = Game(1, 21)
+        load(g, *emptyRows())
+        val b = g.board
+        b.grid[7][0] = b.create(4); b.grid[7][1] = b.create(4); b.grid[7][2] = b.create(0); b.grid[7][3] = b.create(4)
+        b.grid[6][2] = b.create(4)
+        b.grid[7][1]!!.locked = 1
+        // Käfig-Bonbon darf nicht getauscht werden
+        assertEquals(SwapResult.LOCKED, g.trySwap(Pos(7, 1), Pos(7, 2)))
+        assertFalse(b.swapIsValid(Pos(7, 1), Pos(6, 1)))
+        // Match über den Käfig: Käfig geht auf, Bonbon bleibt, der Rest verschwindet
+        val caged = b.grid[7][1]!!
+        assertEquals(SwapResult.OK, g.trySwap(Pos(6, 2), Pos(7, 2)))
+        val step = g.resolveStep()!!
+        assertEquals(listOf(Pos(7, 1)), step.cagesBroken)
+        assertTrue(caged === b.grid[7][1])
+        assertEquals(0, caged.locked)
+        assertEquals(3, step.cleared.size)   // 4er-Reihe minus das Käfig-Bonbon
+    }
+
+    @Test
+    fun levelEndsAsSoonAsGoalIsMet() {
+        // Eis-Level: nach dem Räumen des letzten Eises ist das Level geschafft, auch mit vielen Zügen übrig
+        val g = Game(2, 22)
+        for (r in 0 until ROWS) for (c in 0 until COLS) g.board.ice[r][c] = 0
+        assertTrue(g.goalsMet)
+        assertTrue(g.movesLeft > 10)
+        assertEquals(Outcome.WON, g.endTurn())
+        assertEquals(3, g.stars())
+        // solange Eis liegt, nicht
+        val h = Game(2, 23)
+        assertFalse(h.goalsMet)
+        assertEquals(0, h.stars())
+    }
+
+    @Test
+    fun starsDependOnRemainingMoves() {
+        val g = Game(2, 24)
+        for (r in 0 until ROWS) for (c in 0 until COLS) g.board.ice[r][c] = 0
+        g.movesLeft = (g.config.moves * 0.5f).toInt(); assertEquals(3, g.stars())
+        g.movesLeft = (g.config.moves * 0.2f).toInt(); assertEquals(2, g.stars())
+        g.movesLeft = 1; assertEquals(1, g.stars())
+    }
+
+    @Test
+    fun shuffleKeepsCagedCandiesInPlace() {
+        val g = Game(1, 25)
+        val b = g.board
+        b.grid[2][2]!!.locked = 1
+        val id = b.grid[2][2]!!.id
+        repeat(20) { b.shuffle() }
+        assertEquals(id, b.grid[2][2]!!.id)
+        assertEquals(1, b.grid[2][2]!!.locked)
+    }
+
+    /** Ein einfacher Greedy-Spieler: wählt den Zug mit dem größten Fortschritt. */
+    private fun greedyWins(level: Int, seed: Long): Boolean {
+        val g = Game(level, seed)
+        val rnd = Random(seed)
+        var guard = 0
+        while (!g.goalsMet && g.movesLeft > 0 && guard++ < 200) {
+            val moves = g.board.allMoves()
+            if (moves.isEmpty()) { g.board.shuffle(); continue }
+            var best = moves[0]
+            var bestV = -1e18
+            for ((a, b) in moves) {
+                val g2 = g.copy(rnd.nextLong())
+                val ice0 = g2.board.iceLeft()
+                val s0 = g2.score
+                g2.trySwap(a, b)
+                var cages = 0
+                while (true) { val st = g2.resolveStep() ?: break; cages += st.cagesBroken.size; g2.applyGravity() }
+                val v = (ice0 - g2.board.iceLeft()) * 100.0 + cages * 40.0 + (g2.score - s0) * (if (g.config.hasIce) 0.01 else 1.0) + rnd.nextDouble()
+                if (v > bestV) { bestV = v; best = a to b }
+            }
+            g.trySwap(best.first, best.second)
+            while (g.resolveStep() != null) g.applyGravity()
+            if (!g.goalsMet && !g.board.hasMove()) g.board.shuffle()
+        }
+        return g.goalsMet
+    }
+
+    @Test
+    fun levelsAreWinnableForAGreedyPlayer() {
+        for (level in intArrayOf(1, 2, 5, 8, 11, 14, 19)) {
+            var wins = 0
+            for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
+            assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)
+        }
     }
 }

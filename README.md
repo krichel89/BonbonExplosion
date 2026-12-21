@@ -19,7 +19,17 @@ Kombinationen durch Tauschen zweier Spezial-Bonbons:
 - Torte + Streifen/Bombe: alle Bonbons der Farbe werden zu Streifen/Bomben und lösen aus
 - Torte + Torte: das ganze Feld
 
-Jedes Level hat Zielpunkte und eine Zugzahl. Sterne: 1× Ziel, 1,5× Ziel, 2× Ziel. Kaskaden (Nachrutscher) zählen mehrfach. Gibt es keinen Zug mehr, wird neu gemischt. Nach 6 Sekunden Leerlauf zeigt ein Tipp einen möglichen Zug.
+## Level
+
+Das Level ist **sofort geschafft, sobald das Ziel erreicht ist** (Rest-Züge zählen für die Sterne: 1 Stern = geschafft, 2 Sterne = mindestens 15 % der Züge übrig, 3 Sterne = mindestens 40 % übrig).
+
+- **Punkte-Level** (Level 1 und jedes 4.): Zielpunkte erreichen. Kaskaden (Nachrutscher) zählen mehrfach.
+- **Eis-Level** (alle anderen): Das Feld ist vereist. Jedes Bonbon, das über einem Eisfeld verschwindet, trägt eine Eisschicht ab. Ab Level 7 gibt es Eis mit 2, ab Level 13 mit 3 Schichten.
+- **Käfig-Bonbons** (ab Level 5): Sie lassen sich nicht tauschen. Ein Treffer (oder eine Explosion) öffnet den Käfig, das Bonbon bleibt liegen.
+
+Gibt es keinen Zug mehr, wird neu gemischt (Käfig-Bonbons bleiben stehen). Nach 6 Sekunden Leerlauf zeigt ein Tipp einen möglichen Zug.
+
+**Balance:** Zugzahlen und Eis-Mengen sind mit einem Greedy-Bot kalibriert (`LevelConfig` in `Game.kt`): Der Bot schafft die Level mit den eingestellten Zügen zu 83–100 %. Ein Mensch spielt meist schlechter als der Bot, die Level sind also fordernd, aber fair. Eis liegt nie am äußersten Rand, weil es dort kaum zu räumen ist.
 
 Jede Farbe hat eine eigene Form (Herz, Kugel, Stern, Würfel, Tropfen, Wickelbonbon), damit man sie auch ohne Farbsehen unterscheiden kann.
 
@@ -38,4 +48,4 @@ Lokal: Ordner in Android Studio öffnen (benötigt Gradle ≥ 8.9) oder `gradle 
 - `GameView.kt`: Zeichnen, Animationen, Eingabe, Menü und Overlays in einer View
 - `MainActivity.kt`: Vollbild, Pause beim Verlassen, Zurück-Taste
 
-Balance anpassen: `LevelConfig.of()` in `Game.kt` (Ziel, Züge, Farbanzahl).
+Balance anpassen: `LevelConfig` in `Game.kt` (Zugtabelle `MOVES`, Eisgröße `iceBudget`, Käfige, Punkteziel).

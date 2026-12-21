@@ -6,7 +6,8 @@ import kotlin.random.Random
 /** Art eines Bonbons. Alles außer NORMAL ist ein Spezial-Bonbon. */
 enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE }
 
-class Candy(val id: Int, var color: Int, var kind: Kind = Kind.NORMAL) {
+/** locked > 0: Bonbon steckt im Käfig (nicht tauschbar; ein Treffer öffnet ihn). */
+class Candy(val id: Int, var color: Int, var kind: Kind = Kind.NORMAL, var locked: Int = 0) {
     val isSpecial: Boolean get() = kind != Kind.NORMAL
 }
 
@@ -34,7 +35,19 @@ class Expansion(val cells: LinkedHashSet<Pos>, val effects: List<Effect>, val tr
 
 class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     val grid: Array<Array<Candy?>> = Array(rows) { arrayOfNulls<Candy>(cols) }
-    private var nextId = 1
+    internal var nextId = 1
+
+    /** Eis unter den Feldern: Anzahl der Schichten je Feld. Bleibt liegen, wenn Bonbons fallen. */
+    val ice: Array<IntArray> = Array(rows) { IntArray(cols) }
+    fun iceLeft(): Int = ice.sumOf { it.sum() }
+
+    fun copyFrom(o: Board) {
+        for (r in 0 until rows) for (c in 0 until cols) {
+            grid[r][c] = o.grid[r][c]?.let { Candy(it.id, it.color, it.kind, it.locked) }
+            ice[r][c] = o.ice[r][c]
+        }
+        nextId = o.nextId
+    }
 
     fun create(color: Int, kind: Kind = Kind.NORMAL): Candy = Candy(nextId++, color, kind)
     fun inside(r: Int, c: Int): Boolean = r in 0 until rows && c in 0 until cols
@@ -110,6 +123,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     fun swapIsValid(a: Pos, b: Pos): Boolean {
         val ca = this[a] ?: return false
         val cb = this[b] ?: return false
+        if (ca.locked > 0 || cb.locked > 0) return false
         if (ca.kind == Kind.CAKE || cb.kind == Kind.CAKE) return true
         if (ca.isSpecial && cb.isSpecial) return true
         swap(a, b)
@@ -217,17 +231,21 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         return spawns
     }
 
-    /** Mischt die vorhandenen Bonbons, bis es keine Treffer gibt, aber einen Zug. */
+    /** Mischt die nicht eingesperrten Bonbons, bis es keine Treffer gibt, aber einen Zug. */
     fun shuffle() {
+        val cells = ArrayList<Pos>()
         val candies = ArrayList<Candy>()
-        for (r in 0 until rows) for (c in 0 until cols) grid[r][c]?.let { candies.add(it) }
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val cd = grid[r][c]
+            if (cd != null && cd.locked == 0) { cells.add(Pos(r, c)); candies.add(cd) }
+        }
         repeat(200) {
             candies.shuffle(rng)
-            var i = 0
-            for (r in 0 until rows) for (c in 0 until cols) grid[r][c] = candies[i++]
+            for (i in cells.indices) this[cells[i]] = candies[i]
             if (!hasRuns() && hasMove()) return
         }
-        // Notlösung: komplett neu befüllen
+        // Notlösung: Käfige öffnen und komplett neu befüllen
+        for (r in 0 until rows) for (c in 0 until cols) grid[r][c]?.locked = 0
         do { fillRandom() } while (!hasMove())
     }
 }
