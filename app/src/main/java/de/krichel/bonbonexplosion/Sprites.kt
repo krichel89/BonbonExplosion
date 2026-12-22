@@ -183,7 +183,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         if (cut != null) {
             // schwacher Grund: die Steine bleiben durchscheinend, der dunkle Hintergrund schimmert durch
             val under = Paint(Paint.ANTI_ALIAS_FLAG)
-            under.color = withAlpha(mix(gemBase(color), LIGHT[color], 0.3f), 0x40)
+            under.color = withAlpha(mix(gemBase(color), LIGHT[color], 0.3f), 0x1C)
             cv.drawPath(shape, under)
             drawGem(cv, color, cut, R)
         }
@@ -288,6 +288,8 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
     private fun gemDark(c: Int) = if (c == 2) 0xFFF0B400.toInt() else DARK[c]
 
     /** Jede Farbe hat ihren eigenen, durchscheinenden Facettenschliff. */
+    private val GEM_OPACITY = 0.72f
+
     private fun drawGem(cv: Canvas, c: Int, P: List<Pair<Float, Float>>, R: Float) {
         val n = P.size
         val base = gemBase(c)
@@ -303,7 +305,8 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         fun facet(q: List<Pair<Float, Float>>, shade: Float, alpha: Int) {
             val sh = shade.coerceIn(-1f, 1f)
             val rgb = if (sh >= 0f) mix(base, LIGHT[c], sh) else mix(base, dark, -sh)
-            fill.color = withAlpha(rgb, if (c == 2) min(255, alpha + 0x30) else alpha)
+            // Deckkraft aller Facetten: kleiner = durchsichtiger
+            fill.color = withAlpha(rgb, ((if (c == 2) min(255, alpha + 0x30) else alpha) * GEM_OPACITY).toInt())
             val path = polygon(q)
             cv.drawPath(path, fill)
             cv.drawPath(path, edge)
@@ -315,7 +318,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
             val g = Paint(Paint.ANTI_ALIAS_FLAG)
             g.shader = LinearGradient(
                 -R * 0.4f, -R * 0.4f, R * 0.45f, R * 0.45f,
-                intArrayOf(withAlpha(mix(base, dark, 0.45f), 0xA0), withAlpha(base, mid), withAlpha(LIGHT[c], end)),
+                intArrayOf(withAlpha(mix(base, dark, 0.45f), (0xA0 * GEM_OPACITY).toInt()), withAlpha(base, (mid * GEM_OPACITY).toInt()), withAlpha(LIGHT[c], (end * GEM_OPACITY).toInt())),
                 floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
             )
             cv.drawPath(path, g)
