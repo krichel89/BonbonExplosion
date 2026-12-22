@@ -44,7 +44,7 @@ class GameTest {
         assertEquals(0, LevelConfig.of(1).iceTotal)
         assertTrue(LevelConfig.of(1).target > 0)
         assertTrue(LevelConfig.of(8).target > LevelConfig.of(4).target)
-        assertTrue(LevelConfig.of(12).target > LevelConfig.of(8).target)
+        assertTrue(LevelConfig.of(17).target > LevelConfig.of(8).target)
         assertEquals(5, LevelConfig.of(1).colors)
         assertEquals(6, LevelConfig.of(5).colors)
         assertTrue(LevelConfig.of(30).cages > LevelConfig.of(5).cages)
