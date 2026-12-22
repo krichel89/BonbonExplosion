@@ -2,6 +2,7 @@ package de.krichel.bonbonexplosion
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.CornerPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -117,6 +118,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private var boardX = 0f
     private var boardY = 0f
     private val JOKER_BAR_H = 66f
+    /** Größe der Steine im Verhältnis zum Feld (dichter gepackt). */
+    private val STONE_SCALE = 1.08f
     private var boardW = 0f
     private var boardH = 0f
     private var sprites: Sprites? = null
@@ -157,7 +160,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val margin = 10f * d
+        val margin = 6f * d
         val hudBottom = topInset + 122f * d
         val availW = w - 2 * margin
         val availH = h - hudBottom - 20f * d - JOKER_BAR_H * d
@@ -907,35 +910,21 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (shake > 0.5f) c.translate((vr.nextFloat() - 0.5f) * 2f * shake, (vr.nextFloat() - 0.5f) * 2f * shake)
 
         // Platte (bei Formfeldern spaltenweise, damit die Aussparungen sichtbar bleiben)
-        val shaped = g.board.top.any { it > 0 }
-        if (!shaped) {
-            rect.set(boardX - 8f * d, boardY - 8f * d, boardX + boardW + 8f * d, boardY + boardH + 8f * d)
-            p.color = 0x66200A3C
-            c.drawRoundRect(rect, 20f * d, 20f * d, p)
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 2f * d
-            p.color = 0x55FFFFFF
-            c.drawRoundRect(rect, 20f * d, 20f * d, p)
-            p.style = Paint.Style.FILL
-        } else {
-            for (col in 0 until COLS) {
-                val t = boardY + g.board.top[col] * cell
-                val padL = if (col == 0 || g.board.top[col - 1] > g.board.top[col]) 6f * d else 0f
-                val padR = if (col == COLS - 1 || g.board.top[col + 1] > g.board.top[col]) 6f * d else 0f
-                rect.set(boardX + col * cell - padL, t - 6f * d, boardX + (col + 1) * cell + padR, boardY + boardH + 6f * d)
-                p.color = 0x88200A3C.toInt()
-                c.drawRoundRect(rect, 10f * d, 10f * d, p)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = 2f * d
-                p.color = 0x55FFFFFF
-                c.drawRoundRect(rect, 10f * d, 10f * d, p)
-                p.style = Paint.Style.FILL
-            }
-        }
+        // Eine zusammenhängende Grundplatte entlang der Säulen (einzelne Platten würden sich überlappen)
+        val plate = platePath(g.board.top, 5f * d)
+        p.pathEffect = CornerPathEffect(14f * d)
+        p.color = 0x77200A3C
+        c.drawPath(plate, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2f * d
+        p.color = 0x55FFFFFF
+        c.drawPath(plate, p)
+        p.style = Paint.Style.FILL
+        p.pathEffect = null
         for (r in 0 until ROWS) for (col in 0 until COLS) {
             if (!g.board.playable(r, col)) continue
             p.color = if ((r + col) % 2 == 0) 0x22FFFFFF else 0x0FFFFFFF
-            rect.set(boardX + col * cell + d, boardY + r * cell + d, boardX + (col + 1) * cell - d, boardY + (r + 1) * cell - d)
+            rect.set(boardX + col * cell + 0.5f * d, boardY + r * cell + 0.5f * d, boardX + (col + 1) * cell - 0.5f * d, boardY + (r + 1) * cell - 0.5f * d)
             c.drawRoundRect(rect, 8f * d, 8f * d, p)
         }
 
@@ -989,6 +978,26 @@ class GameView(context: Context, private val store: Store, private val versionNa
             text(c, pp.text, pp.x, pp.y, pp.size * sc, ((a * 255).toInt() shl 24) or 0x00FFF3B0, outline = true)
         }
         c.restore()
+    }
+
+    /** Umriss des Spielfelds: unten gerade, oben den Säulenhöhen folgend, rundum um [pad] größer. */
+    private fun platePath(top: IntArray, pad: Float): Path {
+        val bottom = boardY + boardH + pad
+        fun y(col: Int) = boardY + top[col] * cell - pad
+        val path = Path()
+        path.moveTo(boardX - pad, bottom)
+        path.lineTo(boardX - pad, y(0))
+        for (col in 1 until COLS) {
+            if (top[col] == top[col - 1]) continue
+            // die Stufe liegt jeweils auf der Seite der niedrigeren Säule
+            val x = boardX + col * cell + (if (top[col] < top[col - 1]) -pad else pad)
+            path.lineTo(x, y(col - 1))
+            path.lineTo(x, y(col))
+        }
+        path.lineTo(boardX + boardW + pad, y(COLS - 1))
+        path.lineTo(boardX + boardW + pad, bottom)
+        path.close()
+        return path
     }
 
     /** Zeichenbereich der Bonbons: nur die bespielbaren Felder (Spalten unterschiedlich hoch). */
@@ -1068,7 +1077,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             c.restore()
         }
         p.alpha = alpha
-        val k = scale * 0.96f
+        val k = scale * STONE_SCALE
         c.save()
         c.translate(x, y)
         c.scale(k * sx, k * sy)
