@@ -183,7 +183,14 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private fun later(ms: Int, action: () -> Unit) { timers.add(Timer(ms / 1000f, action)) }
     private fun waitSettled(action: () -> Unit) { pending = action }
 
+    /** Rekord des Freien Spiels sichern (das Spiel endet ja nie von selbst). */
+    private fun saveFreeBest() {
+        val g = game ?: return
+        if (g.level == FREE_LEVEL && g.score > 0) store.record(FREE_LEVEL, 0, g.score)
+    }
+
     private fun startLevel(level: Int) {
+        saveFreeBest()
         val g = Game(level)
         game = g
         layoutAll()
@@ -214,7 +221,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 level == 5 -> "Neu: Käfig-Bonbons!"
                 level == 7 -> "Neu: Dickes Eis!"
                 level == 13 -> "Neu: Eis in 3 Lagen!"
-                LevelConfig.isFree(level) -> "Freies Spiel: keine Zugbegrenzung!"
+                LevelConfig.isFree(level) -> "Freies Spiel: endlos, ohne Zugbegrenzung!"
                 level == 3 -> "Neu: Blöcke! Räume daneben ab."
                 level == 4 -> "Neu: Spielfelder mit Form!"
                 else -> "Level $level: ${g.config.goalText()}"
@@ -344,7 +351,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 }
             }
             val idx = i
-            button(c, RectF(rect), "${names[i]}  $n", c1, c2, 15f * d) { if (on || armed) onJoker(idx) }
+            button(c, RectF(rect), "${names[i]}  ${if (i == JOKER_SHUFFLE && g.config.unlimited) "∞" else n.toString()}", c1, c2, 15f * d) { if (on || armed) onJoker(idx) }
         }
     }
 
@@ -882,6 +889,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (cfg.hasIce) parts.add("Eis $iceLeft")
         if (cfg.blocks > 0) parts.add("Blöcke $blocksLeft")
         if (g.target > 0) parts.add("Ziel ${fmt(g.target)}")
+        if (cfg.unlimited) parts.add("Endlos  ·  Rekord ${fmt(max(store.best(FREE_LEVEL), g.score))}")
         text(c, parts.joinToString("  ·  "), w - 16f * d, y2 - 4f * d, 15f * d, if (hasTasks) 0xFFB8E6FF.toInt() else 0xFFFFE9A8.toInt(), Paint.Align.RIGHT)
 
         // Fortschrittsbalken: Eis-Level = abgetragenes Eis, Punkte-Level = Punkte bis zum Ziel
@@ -900,7 +908,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             hasTasks -> taskFrac
             else -> scoreFrac
         }
-        val f = frac.coerceIn(0f, 1f)
+        val f = if (cfg.unlimited) 0f else frac.coerceIn(0f, 1f)
         if (f > 0.005f) {
             rect.set(bx, by, bx + max(bh, bw * f), by + bh)
             p.shader = if (hasTasks) LinearGradient(bx, 0f, bx + bw, 0f, 0xFF7FD6FF.toInt(), 0xFFFFFFFF.toInt(), Shader.TileMode.CLAMP)
@@ -1265,7 +1273,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         button(c, play, "Spielen", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 30f * d) { startLevel(menuLevel) }
         c.restore()
         val fb = RectF(play.left + 20f * d, play.bottom + 12f * d, play.right - 20f * d, play.bottom + 12f * d + 46f * d)
-        button(c, fb, "Freies Spiel (ohne Züge)", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 16f * d) { startLevel(FREE_LEVEL) }
+        button(c, fb, if (store.best(FREE_LEVEL) > 0) "Freies Spiel · Rekord ${fmt(store.best(FREE_LEVEL))}" else "Freies Spiel (endlos)", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 16f * d) { startLevel(FREE_LEVEL) }
 
         text(c, "Version $versionName", w / 2f, h - 18f * d, 12f * d, 0x99FFFFFF.toInt(), outline = false)
     }
@@ -1456,6 +1464,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
     }
 
     private fun pauseGame() {
+        saveFreeBest()
         if (screen != Screen.PLAY) return
         screen = Screen.PAUSE
         jokerMode = -1

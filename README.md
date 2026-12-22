@@ -65,7 +65,7 @@ Unter dem Feld: **Mischen** (2×), **Hammer** (2×, zerschlägt ein Feld) und **
 
 ## Freies Spiel
 
-Im Menü unter „Spielen“ gibt es das **Freie Spiel**: keine Zugbegrenzung, größeres Feld (9×10), Ziel ist, Eis, Käfige und Blöcke zu räumen. Die Zugzahl zeigt „∞“, es gibt keine Sterne-Wertung und es zählt nicht für die Level-Reihe. „Neues Spiel“ startet ein frisches Feld; das Finale läuft mit pauschal 5 Bonus-Zügen.
+Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne Finale, auf einem größeren Feld (9×10). Es zählt nur der Rekord (wird im Menü angezeigt). Bleibt man stecken, mischt das Spiel selbst neu; zusätzlich ist „Mischen“ unbegrenzt verfügbar, und im Pausemenü gibt es „Neustart“. Hammer und Bumm bleiben begrenzt.
 
 ## Größere Felder und Feuerwerk
 

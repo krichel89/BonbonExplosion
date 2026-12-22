@@ -93,7 +93,7 @@ class LevelConfig(
         fun of(level: Int): LevelConfig {
             val free = isFree(level)
             val l = if (free) 20 else level.coerceAtLeast(1)   // das Freie Spiel nimmt die Zutaten von Level 20
-            val th = if (free) "ICB" else theme(l)
+            val th = if (free) "" else theme(l)   // Freies Spiel: endlos, ohne Ziel, ohne Hindernisse
             val score = 'S' in th
             val big = !free && isBig(l)
             val rows = if (free) FREE_ROWS else if (big) BIG_SIZE else BASE_ROWS
@@ -106,7 +106,7 @@ class LevelConfig(
             val top = if (free || big) IntArray(cols) else SHAPES[shape].copyOf()
             val ice = if ('I' in th) iceLayout(l, rows, cols) else emptyIce(rows, cols)
             for (r in 0 until rows) for (c in 0 until cols) if (r < top[c]) ice[r][c] = 0
-            val blocks = (if (big) 2 else 0) + if (free) min(12, 5 + l / 4) else when (th) {
+            val blocks = if (free) 0 else (if (big) 2 else 0) + when (th) {
                 "B" -> min(14, 5 + l / 2)
                 "BC" -> min(8, 3 + l / 3)
                 else -> if ('B' in th) min(7, 2 + l / 4) else 0
@@ -268,7 +268,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     val spareMoves: Int get() = if (config.unlimited) 5 else movesLeft
 
     /** Alle Ziele des Levels erreicht (Punkte und Eis)? Dann ist das Level geschafft. */
-    val goalsMet: Boolean get() = score >= config.target && board.iceLeft() == 0 && board.obstacleCount() == 0
+    val goalsMet: Boolean get() = !config.unlimited && score >= config.target && board.iceLeft() == 0 && board.obstacleCount() == 0
     val targetReached: Boolean get() = goalsMet
 
     /** Sterne nach übrig gebliebenen Zügen: 1 = geschafft, 2 = ≥15 %, 3 = ≥40 % der Züge übrig. */
@@ -533,7 +533,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     /** Joker "Mischen": kostet keinen Zug. */
     fun useShuffle(): Boolean {
         if (jokers[JOKER_SHUFFLE] <= 0) return false
-        jokers[JOKER_SHUFFLE]--
+        if (!config.unlimited) jokers[JOKER_SHUFFLE]--   // im Freien Spiel unbegrenzt mischen
         board.shuffle()
         return true
     }

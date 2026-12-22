@@ -418,7 +418,7 @@ class GameTest {
 
     @Test
     fun levelsAreWinnableForAGreedyPlayer() {
-        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 10, 11, 14, 15, 19, 20, 25, 30, 35, 40, FREE_LEVEL)) {
+        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 10, 11, 14, 15, 19, 20, 25, 30, 35, 40)) {
             var wins = 0
             for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
             assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)
@@ -567,24 +567,26 @@ class GameTest {
         g.useShuffle(); assertFalse(g.useShuffle())
     }
 
-    @Test fun freeLevelHasNoMoveLimitAndBiggerField() {
+    @Test fun freeGameIsEndlessWithoutGoalAndFinale() {
         val c = LevelConfig.of(FREE_LEVEL)
         assertTrue(c.unlimited && c.rows == 10 && c.cols == 9)
-        assertTrue(c.hasIce && c.blocks > 0 && c.target == 0)
+        assertTrue(!c.hasIce && c.blocks == 0 && c.cages == 0 && c.target == 0)
         assertFalse(LevelConfig.of(10).unlimited)
         val g = Game(FREE_LEVEL, 5L)
         assertEquals(10, ROWS); assertEquals(9, COLS)
-        for (r in 0 until ROWS) for (col in 0 until COLS) assertNotNull(g.board.grid[r][col])
+        assertFalse(g.goalsMet)
         var swaps = 0
-        for (i in 0 until 150) {
+        for (i in 0 until 300) {
             val m = g.board.allMoves().firstOrNull() ?: break
             if (g.trySwap(m.first, m.second) != SwapResult.OK) continue
             swaps++
             while (g.resolveStep() != null) g.applyGravity()
-            if (g.endTurn() == Outcome.WON) break
+            val o = g.endTurn()
+            assertTrue(o == Outcome.CONTINUE || o == Outcome.SHUFFLED)
         }
-        assertTrue(swaps > 20)
+        assertTrue(swaps > 100)
         assertEquals(UNLIMITED_MOVES, g.movesLeft)
+        repeat(5) { assertTrue(g.useShuffle()) }
         Game(1, 1L); assertEquals(8, ROWS); assertEquals(8, COLS)
     }
 }
