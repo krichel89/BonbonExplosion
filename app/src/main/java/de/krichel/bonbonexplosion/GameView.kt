@@ -1,5 +1,6 @@
 package de.krichel.bonbonexplosion
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.CornerPathEffect
@@ -10,10 +11,14 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import android.text.InputType
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
 import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.cos
@@ -50,7 +55,7 @@ class Store(context: Context) {
  * Das ganze Spiel in einer View: Menü, Spielfeld, Overlays. Alles wird mit Canvas gezeichnet;
  * die Spiellogik steckt in [Game] und ist von Android unabhängig.
  */
-class GameView(context: Context, private val store: Store, private val versionName: String) : View(context) {
+class GameView(context: Context, private val store: Store, private val daheim: Daheim, private val versionName: String) : View(context) {
 
     private enum class Screen { MENU, PLAY, PAUSE, WON, LOST }
 
@@ -194,8 +199,71 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (g.level == FREE_LEVEL && g.score > 0) store.record(FREE_LEVEL, 0, g.score)
     }
 
+    /** Mit Daheim verbunden und noch nicht mit Punkten freigeschaltet? */
+    private fun gesperrt(level: Int) = level != FREE_LEVEL && level > daheim.freiBis
+
+    private fun meldung(s: String) = Toast.makeText(context, s, Toast.LENGTH_LONG).show()
+
+    private fun levelFreischalten() {
+        if (daheim.laeuft) return
+        val vorher = daheim.freiBis
+        daheim.freischalten { fehler ->
+            if (fehler != null) meldung(fehler)
+            else if (daheim.freiBis > vorher && screen == Screen.MENU) confetti()
+        }
+    }
+
+    /** Zugang zu Daheim eingeben. Der Dialog bleibt offen, bis die Verbindung steht. */
+    private fun daheimDialog() {
+        fun feld(hinweis: String, wert: String, art: Int) = EditText(context).apply {
+            hint = hinweis
+            setText(wert)
+            inputType = art
+        }
+        val adresse = feld("Adresse, z. B. 192.168.178.20", daheim.server, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val name = feld("Name", daheim.name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        val passwort = feld("Passwort", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val rand = (22 * d).toInt()
+            setPadding(rand, rand / 2, rand, 0)
+            addView(adresse); addView(name); addView(passwort)
+        }
+        val dlg = AlertDialog.Builder(context)
+            .setTitle("Mit Daheim verbinden")
+            .setMessage(if (daheim.verbunden) "Verbunden als ${daheim.name}, frei bis Level ${daheim.freiBis}."
+                else "Danach schaltest du neue Level mit Punkten aus erledigten Aufgaben frei. Was du schon erspielt hast, bleibt frei.")
+            .setView(box)
+            .setPositiveButton("Verbinden", null)
+            .setNegativeButton(if (daheim.verbunden) "Schließen" else "Abbrechen", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { knopf ->
+                if (adresse.text.isBlank() || name.text.isBlank() || passwort.text.isEmpty()) {
+                    meldung("Bitte Adresse, Name und Passwort eingeben.")
+                } else if (!daheim.laeuft) {
+                    knopf.isEnabled = false
+                    daheim.verbinden(adresse.text.toString(), name.text.toString(), passwort.text.toString(), store.unlocked) { fehler ->
+                        knopf.isEnabled = true
+                        if (fehler != null) meldung(fehler) else if (dlg.isShowing) dlg.dismiss()
+                    }
+                }
+            }
+        }
+        dlg.show()
+    }
+
+    /** App kommt in den Vordergrund: Punkte und Level neu holen. */
+    fun onResumeGame() = daheim.aktualisieren()
+
     private fun startLevel(level: Int) {
         saveFreeBest()
+        if (gesperrt(level)) {
+            menuLevel = level
+            screen = Screen.MENU
+            daheim.aktualisieren()
+            return
+        }
         val g = Game(level)
         game = g
         layoutAll()
@@ -1246,8 +1314,11 @@ class GameView(context: Context, private val store: Store, private val versionNa
         text(c, "Level $menuLevel", w / 2f, ly, 30f * d, 0xFFFFFFFF.toInt())
         val st = store.stars(menuLevel)
         for (i in 0 until 3) drawStar(c, w / 2f + (i - 1) * 30f * d, ly + 26f * d, 11f * d, st > i)
+        val zu = gesperrt(menuLevel)
+        val fehlen = daheim.preis - daheim.punkte
         val extra = if (cfg.cages > 0) "  ·  Käfige" else ""
-        text(c, "${cfg.goalText()}$extra  ·  ${if (cfg.unlimited) "ohne Zugbegrenzung" else "${cfg.moves} Züge"}", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
+        if (zu) text(c, if (fehlen > 0) "Noch $fehlen ${if (fehlen == 1) "Punkt" else "Punkte"} in Daheim sammeln" else "Du hast ${daheim.punkte} Punkte", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
+        else text(c, "${cfg.goalText()}$extra  ·  ${if (cfg.unlimited) "ohne Zugbegrenzung" else "${cfg.moves} Züge"}", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
 
         val ab = 46f * d
         val prev = RectF(w / 2f - 130f * d - ab / 2f, ly - 30f * d, w / 2f - 130f * d + ab / 2f, ly - 30f * d + ab)
@@ -1259,7 +1330,11 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val play = RectF((w - pw) / 2f, h * 0.76f, (w + pw) / 2f, h * 0.76f + 64f * d)
         val pulse = 1f + 0.03f * sin(time * 4f)
         c.save(); c.scale(pulse, pulse, play.centerX(), play.centerY())
-        button(c, play, "Spielen", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 30f * d) { startLevel(menuLevel) }
+        if (!zu) button(c, play, "Spielen", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 30f * d) { startLevel(menuLevel) }
+        else if (fehlen > 0) button(c, play, "Gesperrt", 0xFF8A8496.toInt(), 0xFF5A5466.toInt(), 26f * d) {
+            daheim.aktualisieren { fehler -> if (fehler != null) meldung(fehler) }
+        }
+        else button(c, play, "${daheim.paket} Level für ${daheim.preis} Punkte", 0xFFFFC857.toInt(), 0xFFE08A00.toInt(), 20f * d) { levelFreischalten() }
         c.restore()
         val fb = RectF(play.left + 20f * d, play.bottom + 12f * d, play.right - 20f * d, play.bottom + 12f * d + 46f * d)
         button(c, fb, if (store.best(FREE_LEVEL) > 0) "Freies Spiel · Rekord ${fmt(store.best(FREE_LEVEL))}" else "Freies Spiel (endlos)", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 16f * d) { startLevel(FREE_LEVEL) }
@@ -1271,6 +1346,10 @@ class GameView(context: Context, private val store: Store, private val versionNa
             sprites = null
             layoutAll()
         }
+
+        val dh = RectF(14f * d, look.top, min(look.left - 10f * d, 164f * d), look.bottom)
+        val dhText = if (!daheim.verbunden) "Mit Daheim" else if (daheim.punkte == 1) "1 Punkt" else "${fmt(daheim.punkte)} Punkte"
+        button(c, dh, dhText, 0xFF5C8FE0.toInt(), 0xFF17408B.toInt(), 15f * d) { daheimDialog() }
 
         text(c, "Version $versionName", w / 2f, h - 18f * d, 12f * d, 0x99FFFFFF.toInt(), outline = false)
     }
@@ -1346,7 +1425,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val bw = r.width() - 60f * d
         val bh = 52f * d
         var y = r.top + 246f * d
-        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), if (g.level == FREE_LEVEL) "Neues Spiel" else "Nächstes Level", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 22f * d) { startLevel(if (g.level == FREE_LEVEL) FREE_LEVEL else g.level + 1) }
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), if (g.level == FREE_LEVEL) "Neues Spiel" else if (gesperrt(g.level + 1)) "Weiter" else "Nächstes Level", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 22f * d) { startLevel(if (g.level == FREE_LEVEL) FREE_LEVEL else g.level + 1) }
         y += bh + 12f * d
         val half = (bw - 12f * d) / 2f
         button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + half, y + 46f * d), "Nochmal", 0xFFFFC857.toInt(), 0xFFE08A00.toInt(), 18f * d) { startLevel(g.level) }
