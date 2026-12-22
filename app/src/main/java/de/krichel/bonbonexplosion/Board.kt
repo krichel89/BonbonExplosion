@@ -56,6 +56,8 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     /** Eis unter den Feldern: Anzahl der Schichten je Feld. Bleibt liegen, wenn Bonbons fallen. */
     val ice: Array<IntArray> = Array(rows) { IntArray(cols) }
     fun iceLeft(): Int = ice.sumOf { it.sum() }
+    /** Unter Eis festgefroren: nicht tauschbar, fällt nicht und wird nicht gemischt. */
+    fun frozen(r: Int, c: Int): Boolean = ice[r][c] > 0
 
     fun copyFrom(o: Board) {
         for (r in 0 until rows) for (c in 0 until cols) {
@@ -156,6 +158,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         val ca = this[a] ?: return false
         val cb = this[b] ?: return false
         if (ca.locked > 0 || cb.locked > 0 || ca.isObstacle || cb.isObstacle) return false
+        if (frozen(a.r, a.c) || frozen(b.r, b.c)) return false
         if (ca.kind == Kind.CAKE || cb.kind == Kind.CAKE) return true
         if (ca.isSpecial && cb.isSpecial) return true
         swap(a, b)
@@ -261,14 +264,17 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     fun applyGravity(): List<Spawn> {
         val spawns = ArrayList<Spawn>()
         for (c in 0 until cols) {
-            var write = rows - 1
-            for (r in rows - 1 downTo top[c]) {
+            // Festgefrorene Felder bleiben, wie sie sind; alles andere rutscht an ihnen vorbei nach unten
+            val slots = (rows - 1 downTo top[c]).filter { !frozen(it, c) }
+            var write = 0
+            for (r in slots) {
                 val cd = grid[r][c] ?: continue
-                if (r != write) { grid[write][c] = cd; grid[r][c] = null }
-                write--
+                val to = slots[write++]
+                if (r != to) { grid[to][c] = cd; grid[r][c] = null }
             }
-            val n = write + 1
-            for (r in top[c]..write) {
+            val free = slots.drop(write).reversed()
+            val n = if (free.isEmpty()) 0 else free.last() + 1
+            for (r in free) {
                 val cd = create(rng.nextInt(numColors))
                 grid[r][c] = cd
                 spawns.add(Spawn(cd, c, r, r - n))
@@ -283,7 +289,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         val candies = ArrayList<Candy>()
         for (r in 0 until rows) for (c in 0 until cols) {
             val cd = grid[r][c]
-            if (cd != null && cd.locked == 0 && !cd.isObstacle) { cells.add(Pos(r, c)); candies.add(cd) }
+            if (cd != null && cd.locked == 0 && !cd.isObstacle && !frozen(r, c)) { cells.add(Pos(r, c)); candies.add(cd) }
         }
         repeat(200) {
             candies.shuffle(rng)
@@ -292,6 +298,10 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         }
         // Notlösung: Käfige öffnen und komplett neu befüllen
         for (r in 0 until rows) for (c in 0 until cols) grid[r][c]?.locked = 0
-        do { fillRandom() } while (!hasMove())
+        var tries = 0
+        do {
+            if (++tries > 50) for (row in ice) row.fill(0)   // Sicherung: lieber auftauen als hängen
+            fillRandom()
+        } while (!hasMove())
     }
 }

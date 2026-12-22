@@ -77,3 +77,9 @@ Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne
 Im Menü oben rechts lässt sich zwischen „Bonbons“ und „Juwelen“ umschalten (wird gespeichert). Jede Farbe hat einen eigenen Schliff, die Torte wird zum bunten Diamanten. Die Spielregeln bleiben gleich.
 
 Zugvorschläge gibt es nicht. Nur die Torte bzw. der bunte Diamant funkelt; die Bombe hat einen ruhigen Schein.
+
+## Eis (neu)
+
+- Höchstens **2 Schichten**, durchsichtiger gezeichnet.
+- Bonbons unter Eis sind **festgefroren**: nicht tauschbar, sie fallen nicht und werden nicht gemischt. Jede Reihe oder Explosion, die sie erfasst, trägt eine Schicht ab; mit der letzten Schicht wird auch das Bonbon geräumt.
+- Ein Level hat entweder Eis **oder** Käfige. Die Züge je Level wurden neu mit dem Bot kalibriert.

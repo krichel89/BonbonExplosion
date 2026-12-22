@@ -62,7 +62,7 @@ class GameTest {
         }
         // ab Level 7 gibt es zweilagiges, ab Level 13 dreilagiges Eis
         assertTrue(LevelConfig.of(11).ice.any { row -> row.any { it >= 2 } })
-        assertTrue(LevelConfig.of(16).ice.any { row -> row.any { it >= 3 } })
+        for (l in 1..80) { val c = LevelConfig.of(l); assertTrue(c.ice.all { row -> row.all { it <= 2 } }); assertFalse(c.hasIce && c.cages > 0) }
     }
 
     @Test
@@ -418,7 +418,7 @@ class GameTest {
 
     @Test
     fun levelsAreWinnableForAGreedyPlayer() {
-        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 10, 11, 14, 15, 19, 20, 25, 30, 35, 40)) {
+        for (level in intArrayOf(1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 14, 15, 19, 20, 25, 30, 35, 40)) {
             var wins = 0
             for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
             assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)
@@ -523,7 +523,7 @@ class GameTest {
                 else assertNotNull(g.board.grid[r][c])
             }
             // alles räumen und neu füllen: Löcher bleiben leer
-            for (r in 0 until ROWS) for (c in 0 until COLS) g.board.grid[r][c] = null
+            for (r in 0 until ROWS) for (c in 0 until COLS) { g.board.grid[r][c] = null; g.board.ice[r][c] = 0 }
             g.board.applyGravity()
             for (r in 0 until ROWS) for (c in 0 until COLS) assertEquals(g.board.playable(r, c), g.board.grid[r][c] != null)
         }
@@ -588,5 +588,20 @@ class GameTest {
         assertEquals(UNLIMITED_MOVES, g.movesLeft)
         repeat(5) { assertTrue(g.useShuffle()) }
         Game(1, 1L); assertEquals(8, ROWS); assertEquals(8, COLS)
+    }
+
+    @Test fun frozenCandyStaysPutAndCannotBeSwapped() {
+        val g = Game(1, 3L)
+        val b = g.board
+        b.ice[4][3] = 1; b.ice[7][2] = 2
+        val a = b.grid[4][3]!!; val low = b.grid[7][2]!!
+        assertEquals(SwapResult.LOCKED, g.trySwap(Pos(4, 3), Pos(4, 4)))
+        assertFalse(b.swapIsValid(Pos(7, 2), Pos(7, 3)))
+        for (r in 0 until ROWS) for (c in intArrayOf(2, 3)) if (b.ice[r][c] == 0) b.grid[r][c] = null
+        b.applyGravity()
+        assertTrue(a === b.grid[4][3] && low === b.grid[7][2])
+        for (r in 0 until ROWS) for (c in 0 until COLS) assertNotNull(b.grid[r][c])
+        repeat(5) { b.shuffle() }
+        assertTrue(a === b.grid[4][3] && low === b.grid[7][2])
     }
 }

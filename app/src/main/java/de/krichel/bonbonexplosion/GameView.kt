@@ -217,10 +217,9 @@ class GameView(context: Context, private val store: Store, private val versionNa
         waitSettled { gravityPhase = false; turnActive = false }
         showBanner(
             when {
-                level == 2 -> "Neu: Eis! Räume es ab!"
+                level == 2 -> "Neu: Eis! Festgefrorenes freiräumen!"
                 level == 5 -> "Neu: Käfig-Bonbons!"
                 level == 7 -> "Neu: Dickes Eis!"
-                level == 13 -> "Neu: Eis in 3 Lagen!"
                 LevelConfig.isFree(level) -> "Freies Spiel: endlos, ohne Zugbegrenzung!"
                 level == 3 -> "Neu: Blöcke! Räume daneben ab."
                 level == 4 -> "Neu: Spielfelder mit Form!"
@@ -1005,7 +1004,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         c.clipPath(tmpPath)
     }
 
-    /** Eis als milchige Glasplatte über dem Feld; jede Schicht bekommt einen eigenen Rahmen. */
+    /** Eis als klare Glasplatte über dem festgefrorenen Stein; die zweite Schicht hat einen zweiten Rahmen. */
     private fun drawIce(c: Canvas, g: Game) {
         for (r in 0 until ROWS) for (col in 0 until COLS) {
             val layers = g.board.ice[r][col]
@@ -1014,24 +1013,24 @@ class GameView(context: Context, private val store: Store, private val versionNa
             val t = boardY + r * cell
             val ins = 1.5f * d
             p.style = Paint.Style.FILL
-            p.color = when (layers) { 1 -> 0x559AD7FF; 2 -> 0x759AD7FF; else -> 0x959AD7FF.toInt() }
+            p.color = if (layers == 1) 0x309AD7FF else 0x559AD7FF
             rect.set(l + ins, t + ins, l + cell - ins, t + cell - ins)
             c.drawRoundRect(rect, 8f * d, 8f * d, p)
             // Glanzfläche oben links
-            p.color = 0x55FFFFFF
+            p.color = 0x38FFFFFF
             tmpPath.reset()
             tmpPath.moveTo(l + ins + 4f * d, t + ins + 4f * d)
-            tmpPath.lineTo(l + cell * 0.62f, t + ins + 4f * d)
-            tmpPath.lineTo(l + ins + 4f * d, t + cell * 0.62f)
+            tmpPath.lineTo(l + cell * 0.55f, t + ins + 4f * d)
+            tmpPath.lineTo(l + ins + 4f * d, t + cell * 0.55f)
             tmpPath.close()
             c.drawPath(tmpPath, p)
             // Rahmen je Schicht
             p.style = Paint.Style.STROKE
             p.strokeJoin = Paint.Join.ROUND
             for (k in 0 until layers) {
-                p.strokeWidth = (2.2f - 0.4f * k) * d
-                p.color = if (k == 0) 0xDDFFFFFF.toInt() else 0xAAD6F1FF.toInt()
-                val o = ins + k * 3.2f * d
+                p.strokeWidth = 1.6f * d
+                p.color = if (k == 0) 0xB0FFFFFF.toInt() else 0x90D6F1FF.toInt()
+                val o = ins + k * 3.6f * d
                 rect.set(l + o, t + o, l + cell - o, t + cell - o)
                 c.drawRoundRect(rect, max(2f * d, 8f * d - k * 2f * d), max(2f * d, 8f * d - k * 2f * d), p)
             }

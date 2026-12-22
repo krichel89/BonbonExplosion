@@ -54,8 +54,8 @@ class LevelConfig(
     companion object {
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 26, 26, 23, 27, 25, 29, 27, 29, 23, 40, 24, 37, 36, 36, 42, 27, 39,
-            35, 39, 35, 39, 45, 37, 30, 43, 38, 44, 45, 42, 36, 43, 33, 32, 43, 45, 28, 43
+            0, 22, 22, 22, 25, 22, 30, 28, 22, 31, 22, 34, 22, 45, 25, 30, 44, 35, 22, 34, 22,
+            23, 44, 29, 25, 45, 44, 26, 25, 45, 22, 44, 37, 45, 34, 45, 41, 45, 30, 37, 22
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
@@ -69,8 +69,8 @@ class LevelConfig(
         /** Jedes 5. Level (ab 5) hat ein größeres Feld (9×9) und etwas mehr Züge. */
         fun isBig(l: Int): Boolean = l >= 5 && l % 5 == 0
 
-        private val INTRO = arrayOf("S", "I", "B", "S", "IC", "B", "I", "SC", "IB", "BC", "ICB", "SB")
-        private val CYCLE = arrayOf("IC", "B", "SC", "IB", "SC", "ICB", "I", "BC", "SB", "ICB")
+        private val INTRO = arrayOf("S", "I", "B", "S", "SC", "B", "I", "SC", "IB", "BC", "IB", "SB")
+        private val CYCLE = arrayOf("SC", "B", "I", "IB", "SC", "BC", "I", "BC", "SB", "IB")
 
         /** Thema des Levels als Buchstaben (S, I, C, B, O). */
         fun theme(l: Int): String = if (l <= INTRO.size) INTRO[l - 1] else CYCLE[(l - INTRO.size - 1) % CYCLE.size]
@@ -104,8 +104,7 @@ class LevelConfig(
             val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) + (if (free) 2 else if (big) 1 else 0) else 0
             val shape = if (free || big) 0 else shapeOf(l)
             val top = if (free || big) IntArray(cols) else SHAPES[shape].copyOf()
-            val ice = if ('I' in th) iceLayout(l, rows, cols) else emptyIce(rows, cols)
-            for (r in 0 until rows) for (c in 0 until cols) if (r < top[c]) ice[r][c] = 0
+            val ice = if ('I' in th) iceLayout(l, rows, cols, top) else emptyIce(rows, cols)
             val blocks = if (free) 0 else (if (big) 2 else 0) + when (th) {
                 "B" -> min(14, 5 + l / 2)
                 "BC" -> min(8, 3 + l / 3)
@@ -119,53 +118,44 @@ class LevelConfig(
 
         private fun emptyIce(rows: Int, cols: Int) = Array(rows) { IntArray(cols) }
 
-        /** Eisfeld des Levels; wächst mit dem Level, ab Level 7 und 13 mit mehr Schichten in der Mitte. */
-        fun iceLayout(level: Int, rows: Int = BASE_ROWS, cols: Int = BASE_COLS): Array<IntArray> {
-            val reach = min(4, 2 + level / 4)
-            val pattern = (level * 5 + level / 4) % 6
+        /**
+         * Eisfeld des Levels. Festgefrorene Bonbons lassen sich nur durch Reihen von außen räumen,
+         * darum liegt Eis verstreut: kein Eisfeld hat mehr als ein Eis-Nachbarfeld, der Rand bleibt frei.
+         * Höchstens 2 Schichten (ab Level 7, innen).
+         */
+        fun iceLayout(level: Int, rows: Int = BASE_ROWS, cols: Int = BASE_COLS, top: IntArray = IntArray(cols)): Array<IntArray> {
             val ice = emptyIce(rows, cols)
-            for (r in 0 until rows) for (c in 0 until cols) {
-                val depth = min(min(r, c), min(rows - 1 - r, cols - 1 - c))
-                val dr = Math.abs(2 * r - (rows - 1))
-                val dc = Math.abs(2 * c - (cols - 1))
-                val on = when (pattern) {
-                    0 -> r >= rows - (reach + 1)                                 // Boden
-                    1 -> dr + dc <= 2 * reach + 3                                // Raute
-                    2 -> depth in 1..2                                                // Rahmen (nach innen versetzt)
-                    3 -> depth >= 4 - reach                                      // Mitte
-                    4 -> (c % 3 != 0) && r >= rows - (reach + 3)                 // Streifen
-                    else -> (r + c) % 2 == 0 && r >= rows - (reach + 4)          // Schachbrett
-                }
-                // Eis direkt am Spielfeldrand ist kaum zu räumen: der äußerste Rand bleibt eisfrei
-                if (on && depth >= 1) {
-                    var layers = 1
-                    if (level >= 7 && depth >= 2) layers++
-                    if (level >= 13 && depth >= 3) layers++
-                    ice[r][c] = layers
-                }
+            val rnd = Random(level * 31L + 7)
+            val pattern = (level * 5 + level / 4) % 4
+            fun preferred(p: Pos): Boolean = when (pattern) {
+                0 -> p.r >= rows / 2                                  // untere Hälfte
+                1 -> Math.abs(2 * p.r - (rows - 1)) + Math.abs(2 * p.c - (cols - 1)) <= rows - 1   // Raute
+                2 -> min(min(p.r, p.c), min(rows - 1 - p.r, cols - 1 - p.c)) == 1   // Rahmen
+                else -> (p.r + p.c) % 2 == 0                          // Schachbrett
             }
-            trimToBudget(ice, level)
+            val cells = ArrayList<Pos>()
+            for (r in 1 until rows - 1) for (c in 1 until cols - 1) if (r >= top[c]) cells.add(Pos(r, c))
+            cells.shuffle(rnd)
+            cells.sortBy { if (preferred(it)) 0 else 1 }
+            fun neighbours(p: Pos) = listOf(Pos(p.r - 1, p.c), Pos(p.r + 1, p.c), Pos(p.r, p.c - 1), Pos(p.r, p.c + 1))
+                .filter { ice[it.r][it.c] > 0 }
+            var count = min(14, 5 + level / 3) + (if (isBig(level)) 2 else 0)
+            var total = 0
+            for (p in cells) {
+                if (count == 0 || total >= iceBudget(level)) break
+                val near = neighbours(p)
+                if (near.size > 1 || near.any { neighbours(it).isNotEmpty() }) continue
+                val inner = min(min(p.r, p.c), min(rows - 1 - p.r, cols - 1 - p.c)) >= 2
+                val layers = if (level >= 7 && inner && total + 2 <= iceBudget(level) && rnd.nextBoolean()) 2 else 1
+                ice[p.r][p.c] = layers
+                total += layers
+                count--
+            }
             return ice
         }
 
-        /** Obergrenze der Eisschichten je Level. Gekürzt wird von den Ecken/Rändern her, denn dort ist Eis am schwersten zu räumen. */
-        fun iceBudget(level: Int): Int = min(40, 10 + 2 * level)
-
-        private fun trimToBudget(ice: Array<IntArray>, level: Int) {
-            var total = ice.sumOf { it.sum() }
-            val budget = iceBudget(level)
-            if (total <= budget) return
-            val rnd = Random(level * 31L + 7)
-            val cells = ArrayList<Pos>()
-            for (r in ice.indices) for (c in ice[0].indices) if (ice[r][c] > 0) cells.add(Pos(r, c))
-            cells.shuffle(rnd)
-            cells.sortByDescending { Math.abs(2 * it.r - (ice.size - 1)) + Math.abs(2 * it.c - (ice[0].size - 1)) }
-            for (p in cells) {
-                if (total <= budget) break
-                total -= ice[p.r][p.c]
-                ice[p.r][p.c] = 0
-            }
-        }
+        /** Obergrenze der Eisschichten je Level. */
+        fun iceBudget(level: Int): Int = min(22, 6 + level)
     }
 }
 
@@ -244,7 +234,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
             val r = rng.nextInt(ROWS)
             val c = rng.nextInt(COLS)
             val cd = board.grid[r][c] ?: continue
-            if (cd.locked > 0 || cd.isObstacle) continue
+            if (cd.locked > 0 || cd.isObstacle || board.frozen(r, c)) continue
             board.grid[r][c] = board.create(-1, kind).also { it.locked = extraHp }
             left--
         }
@@ -295,6 +285,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         if (ca0 == null || cb0 == null) return SwapResult.NOT_ADJACENT
         if (movesLeft <= 0) return SwapResult.NOT_ADJACENT
         if (ca0.locked > 0 || cb0.locked > 0 || ca0.isObstacle || cb0.isObstacle) return SwapResult.LOCKED
+        if (board.frozen(a.r, a.c) || board.frozen(b.r, b.c)) return SwapResult.LOCKED
 
         board.swap(a, b)
         val combo = buildCombo(a, b)
@@ -336,7 +327,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
                 val cd = board.grid[r][c] ?: continue
                 if (cd.color != color) continue
                 // Torte + Streifen/Bombe: ALLE Bonbons der Farbe werden zu dieser Spezialart
-                if (cd.locked == 0) when (other.kind) {   // Käfig-Bonbons öffnen sich nur
+                if (cd.locked == 0 && !board.frozen(r, c)) when (other.kind) {   // Käfig-Bonbons öffnen sich nur
                     Kind.STRIPE_H, Kind.STRIPE_V ->
                         if (cd !== other) cd.kind = if (board.rng.nextBoolean()) Kind.STRIPE_H else Kind.STRIPE_V
                     Kind.BOMB -> cd.kind = Kind.BOMB
@@ -399,7 +390,11 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         val creations = ArrayList<Creation>()
         val merge = HashMap<Pos, Pos>()
         for (g in groups) {
-            val cr = planCreation(g, prefer) ?: continue
+            var cr = planCreation(g, prefer) ?: continue
+            if (board.ice[cr.pos.r][cr.pos.c] > 1) {   // dort bleibt das Bonbon eingefroren: woanders ablegen
+                val free = g.cells.firstOrNull { board.ice[it.r][it.c] <= 1 } ?: continue
+                cr = Creation(free, cr.kind, cr.color)
+            }
             creations.add(cr)
             for (p in g.cells) if (p != cr.pos) merge[p] = cr.pos
         }
@@ -430,13 +425,14 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
                 cagesBroken.add(p)
                 continue
             }
-            cleared.add(ClearedCandy(cd, p, merge[p]))
-            board[p] = null
             if (board.ice[p.r][p.c] > 0) {
                 board.ice[p.r][p.c]--
                 iceHits.add(p)
-                if (board.ice[p.r][p.c] == 0) iceBroken.add(p)
+                if (board.ice[p.r][p.c] > 0) continue   // noch eine Schicht: Bonbon bleibt festgefroren
+                iceBroken.add(p)
             }
+            cleared.add(ClearedCandy(cd, p, merge[p]))
+            board[p] = null
         }
         val created = ArrayList<Created>()
         for (cr in creations) {
@@ -503,7 +499,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         val cells = ArrayList<Pos>()
         for (r in 0 until ROWS) for (c in 0 until COLS) {
             val cd = board.grid[r][c] ?: continue
-            if (cd.kind == Kind.NORMAL && cd.locked == 0) cells.add(Pos(r, c))
+            if (cd.kind == Kind.NORMAL && cd.locked == 0 && !board.frozen(r, c)) cells.add(Pos(r, c))
         }
         cells.shuffle(rng)
         val kinds = listOf(Kind.STRIPE_H, Kind.STRIPE_V, Kind.BOMB, Kind.FISH)
