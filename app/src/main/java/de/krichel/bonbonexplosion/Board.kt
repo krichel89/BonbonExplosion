@@ -4,12 +4,12 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /** Art eines Bonbons. Alles außer NORMAL ist ein Spezial-Bonbon. */
-enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE, FISH, BLOCK, SAUCE }
+enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE, FISH, BLOCK }
 
 /** locked > 0: Bonbon steckt im Käfig (nicht tauschbar; ein Treffer öffnet ihn). */
 class Candy(val id: Int, var color: Int, var kind: Kind = Kind.NORMAL, var locked: Int = 0) {
-    /** Hindernis: Block oder Soße. Fällt mit, matcht nie, ist nicht tauschbar; locked = Trefferpunkte - 1. */
-    val isObstacle: Boolean get() = kind == Kind.BLOCK || kind == Kind.SAUCE
+    /** Hindernis: Block. Fällt mit, matcht nie, ist nicht tauschbar; locked = Trefferpunkte - 1. */
+    val isObstacle: Boolean get() = kind == Kind.BLOCK
     val isSpecial: Boolean get() = kind != Kind.NORMAL && !isObstacle
 }
 
@@ -43,7 +43,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     val top: IntArray = IntArray(cols)
     fun playable(r: Int, c: Int): Boolean = r >= top[c]
 
-    /** Anzahl Hindernisse (Blöcke + Soße). */
+    /** Anzahl Hindernisse (Blöcke). */
     fun obstacleCount(kind: Kind? = null): Int {
         var n = 0
         for (r in 0 until rows) for (c in 0 until cols) {
@@ -203,7 +203,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
             val cd = grid[p.r][p.c] ?: continue
             if (p in noTrigger) continue
             when (cd.kind) {
-                Kind.NORMAL, Kind.BLOCK, Kind.SAUCE -> {}
+                Kind.NORMAL, Kind.BLOCK -> {}
                 Kind.STRIPE_H -> {
                     triggered++
                     effects.add(Effect(EffectType.BEAM_H, p, cd.color))

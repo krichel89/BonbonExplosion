@@ -506,19 +506,6 @@ class GameTest {
     }
 
     @Test
-    fun sauceSpreadsOnlyWhenNotHit() {
-        val g = Game(6, 11L)   // Soßen-Level
-        assertTrue(g.config.sauce > 0)
-        val before = g.board.obstacleCount(Kind.SAUCE)
-        g.endTurn()
-        assertEquals(before + 1, g.board.obstacleCount(Kind.SAUCE))
-        assertNotNull(g.takeSpread())
-        assertTrue(g.board.obstacleCount(Kind.SAUCE) <= g.config.sauceCap)
-        repeat(50) { g.endTurn() }
-        assertTrue(g.board.obstacleCount(Kind.SAUCE) <= g.config.sauceCap)
-    }
-
-    @Test
     fun goalNeedsObstaclesGone() {
         val g = Game(3, 12L)   // Blöcke-Level, kein Punkteziel
         assertTrue(g.config.blocks > 0)

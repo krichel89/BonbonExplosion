@@ -55,8 +55,7 @@ Balance anpassen: `LevelConfig` in `Game.kt` (Zugtabelle `MOVES`, Eisgröße `ic
 Ist das Ziel erreicht, fallen Joker (Streifen, Bomben, Fische) herein und lösen nacheinander aus; danach platzt der Rest Reihe für Reihe (+40 je Bonbon), übrige Züge geben +150 je Zug, und die Punkte zählen hoch.
 
 ## Abwechslung
-Jedes Level hat ein Thema aus Bausteinen: **S** Punkte-Ziel, **I** Eis, **C** Käfig-Bonbons, **B** Blöcke, **O** Soße. Die ersten 12 Level sind fest eingeteilt, danach wiederholt sich ein 10er-Rhythmus.
+Jedes Level hat ein Thema aus Bausteinen: **S** Punkte-Ziel, **I** Eis, **C** Käfig-Bonbons, **B** Blöcke. Die ersten 12 Level sind fest eingeteilt, danach wiederholt sich ein 10er-Rhythmus.
 - **Blöcke** (grau, starke mit Goldrahmen = 2 Treffer): fallen mit, sind nicht tauschbar; sie gehen kaputt, wenn daneben Bonbons geräumt werden, oder durch Spezial-Bonbons.
-- **Soße** (braun): breitet sich nach jedem Zug, in dem keine Soße getroffen wurde, auf ein Nachbar-Bonbon aus (Obergrenze: Start + 8). Ziel: alles wegräumen.
 - **Spielfeld-Formen**: Pyramide, Burg, Tal, abgerundete Ecken, zwei Türme (ab Level 4); die Spalten sind unterschiedlich hoch.
 - Züge je Level sind per Greedy-Bot kalibriert (Bot schafft 80–100 %).

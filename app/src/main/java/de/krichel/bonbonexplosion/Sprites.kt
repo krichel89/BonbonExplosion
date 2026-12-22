@@ -39,11 +39,9 @@ class Sprites(private val size: Int) {
     val aura: Bitmap = renderAura()
     private val blockWeak: Bitmap by lazy { renderBlock(false) }
     private val blockStrong: Bitmap by lazy { renderBlock(true) }
-    private val sauce: Bitmap by lazy { renderSauce() }
 
-    /** Hindernis-Sprite: Block (schwach/stark) oder Soße. */
+    /** Hindernis-Sprite: Block (schwach/stark). */
     fun obstacle(cd: Candy): Bitmap = when {
-        cd.kind == Kind.SAUCE -> sauce
         cd.locked > 0 -> blockStrong
         else -> blockWeak
     }
@@ -96,38 +94,6 @@ class Sprites(private val size: Int) {
         return bmp
     }
 
-    private fun renderSauce(): Bitmap {
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val cv = Canvas(bmp)
-        val R = size * 0.42f
-        cv.translate(size / 2f, size / 2f)
-        val blob = Path()
-        blob.moveTo(-0.85f * R, 0.1f * R)
-        blob.cubicTo(-1.0f * R, -0.55f * R, -0.45f * R, -0.95f * R, 0.05f * R, -0.85f * R)
-        blob.cubicTo(0.7f * R, -0.95f * R, 1.05f * R, -0.4f * R, 0.9f * R, 0.15f * R)
-        blob.cubicTo(1.0f * R, 0.55f * R, 0.55f * R, 0.75f * R, 0.45f * R, 0.8f * R)
-        blob.cubicTo(0.4f * R, 1.05f * R, 0.2f * R, 1.1f * R, 0.15f * R, 0.8f * R)   // Tropfen
-        blob.cubicTo(-0.1f * R, 0.95f * R, -0.5f * R, 0.9f * R, -0.55f * R, 0.65f * R)
-        blob.cubicTo(-0.95f * R, 0.6f * R, -0.8f * R, 0.3f * R, -0.85f * R, 0.1f * R)
-        blob.close()
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = 0x66000000; p.maskFilter = BlurMaskFilter(R * 0.14f, BlurMaskFilter.Blur.NORMAL)
-        cv.save(); cv.translate(0f, R * 0.12f); cv.drawPath(blob, p); cv.restore()
-        p.maskFilter = null
-        p.shader = RadialGradient(-R * 0.3f, -R * 0.4f, R * 1.7f, intArrayOf(0xFFB9784A.toInt(), 0xFF6D4228.toInt(), 0xFF2F1B10.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        cv.drawPath(blob, p)
-        p.shader = null
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = R * 0.06f
-        p.color = 0xFF241309.toInt()
-        cv.drawPath(blob, p)
-        p.style = Paint.Style.FILL
-        p.color = 0x88FFFFFF.toInt()
-        cv.drawOval(RectF(-R * 0.62f, -R * 0.62f, -R * 0.12f, -R * 0.3f), p)
-        p.color = 0x55FFFFFF
-        cv.drawCircle(R * 0.35f, -R * 0.45f, R * 0.07f, p)
-        return bmp
-    }
 
     fun get(color: Int, kind: Kind): Bitmap {
         if (kind == Kind.CAKE || color < 0) return cake

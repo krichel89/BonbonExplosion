@@ -212,7 +212,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 level == 13 -> "Neu: Eis in 3 Lagen!"
                 level == 3 -> "Neu: Blöcke! Räume daneben ab."
                 level == 4 -> "Neu: Spielfelder mit Form!"
-                level == 6 -> "Neu: Soße! Sie breitet sich aus."
                 else -> "Level $level: ${g.config.goalText()}"
             }
         )
@@ -268,13 +267,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
         syncVisuals(false)
         val out = g.endTurn()
         if (finaleOn) { nextFinale(); return }
-        val spread = g.takeSpread()
-        if (spread != null) {
-            showBanner("Die Soße breitet sich aus!")
-            burstRaw(cx(spread.c.toFloat()), cy(spread.r.toFloat()), 0xFF6D4228.toInt(), 0xFFB9784A.toInt(), 12, false)
-            haptic(HapticFeedbackConstants.CLOCK_TICK)
-            syncVisuals(true)
-        }
         when (out) {
             Outcome.WON -> startFinale()
             Outcome.LOST -> finishLevel(false)
@@ -443,7 +435,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
         }
         for (cc in res.cleared) {
             if (cc.candy.kind == Kind.BLOCK) burstRaw(cx(cc.pos.c.toFloat()), cy(cc.pos.r.toFloat()), 0xFF90A4AE.toInt(), 0xFFECEFF1.toInt(), 12, false)
-            if (cc.candy.kind == Kind.SAUCE) burstRaw(cx(cc.pos.c.toFloat()), cy(cc.pos.r.toFloat()), 0xFF6D4228.toInt(), 0xFFB9784A.toInt(), 14, false)
         }
         for (pos in res.cagesBroken) {
             burstRaw(cx(pos.c.toFloat()), cy(pos.r.toFloat()), 0xFFB0BEC5.toInt(), 0xFFECEFF1.toInt(), 12, false)
@@ -788,11 +779,9 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val hasTasks = cfg.hasTasks
         val iceLeft = g.board.iceLeft()
         val blocksLeft = g.board.obstacleCount(Kind.BLOCK)
-        val sauceLeft = g.board.obstacleCount(Kind.SAUCE)
         val parts = ArrayList<String>()
         if (cfg.hasIce) parts.add("Eis $iceLeft")
         if (cfg.blocks > 0) parts.add("Blöcke $blocksLeft")
-        if (cfg.sauce > 0) parts.add("Soße $sauceLeft")
         if (g.target > 0) parts.add("Ziel ${fmt(g.target)}")
         text(c, parts.joinToString("  ·  "), w - 16f * d, y2 - 4f * d, 15f * d, if (hasTasks) 0xFFB8E6FF.toInt() else 0xFFFFE9A8.toInt(), Paint.Align.RIGHT)
 
@@ -804,7 +793,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         rect.set(bx, by, bx + bw, by + bh)
         p.color = 0x55000000
         c.drawRoundRect(rect, bh / 2f, bh / 2f, p)
-        val taskTotal = cfg.iceTotal + cfg.blocks * cfg.blockHp + cfg.sauce
+        val taskTotal = cfg.iceTotal + cfg.blocks * cfg.blockHp
         val taskFrac = 1f - (iceLeft + g.board.obstacleCount()).toFloat() / max(1, taskTotal)
         val scoreFrac = displayScore / max(1, g.target)
         val frac = when {
