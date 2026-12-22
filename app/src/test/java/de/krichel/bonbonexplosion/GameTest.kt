@@ -67,7 +67,7 @@ class GameTest {
 
     @Test
     fun threeInARowIsFoundAndCleared() {
-        val g = Game(1, 1)
+        val g = classic(1, 1)
         val rows = emptyRows()
         rows[7] = "33300000"
         load(g, *rows)
@@ -77,7 +77,7 @@ class GameTest {
 
     @Test
     fun invalidSwapIsRevertedAndFree() {
-        val g = Game(1, 2)
+        val g = classic(1, 2)
         load(g, *emptyRows())
         val before = g.board[Pos(0, 0)]
         val m = g.movesLeft
@@ -89,14 +89,14 @@ class GameTest {
 
     @Test
     fun notAdjacentIsRejected() {
-        val g = Game(1, 3)
+        val g = classic(1, 3)
         assertEquals(SwapResult.NOT_ADJACENT, g.trySwap(Pos(0, 0), Pos(2, 2)))
         assertEquals(SwapResult.NOT_ADJACENT, g.trySwap(Pos(0, 0), Pos(1, 1)))
     }
 
     @Test
     fun fourInARowMakesStripe() {
-        val g = Game(1, 4)
+        val g = classic(1, 4)
         load(g, *emptyRows())
         // Zeile 7: 3 3 0 3 ..., darüber (6,2) = 3 -> nach unten tauschen ergibt 3 3 3 3
         g.board.grid[7][0] = g.board.create(3)
@@ -119,7 +119,7 @@ class GameTest {
 
     @Test
     fun fiveInARowMakesCake() {
-        val g = Game(1, 5)
+        val g = classic(1, 5)
         load(g, *emptyRows())
         val b = g.board
         for (c in intArrayOf(0, 1, 3, 4)) b.grid[7][c] = b.create(4)
@@ -134,7 +134,7 @@ class GameTest {
 
     @Test
     fun lShapeMakesBomb() {
-        val g = Game(1, 6)
+        val g = classic(1, 6)
         load(g, *emptyRows())
         val b = g.board
         // waagerecht 3 in Zeile 7 (Spalten 0..2), senkrecht 3 in Spalte 0 (Zeilen 5..7)
@@ -151,7 +151,7 @@ class GameTest {
 
     @Test
     fun stripeClearsWholeRow() {
-        val g = Game(1, 7)
+        val g = classic(1, 7)
         load(g, *emptyRows())
         val b = g.board
         b.grid[3][3] = b.create(2, Kind.STRIPE_H)
@@ -163,7 +163,7 @@ class GameTest {
 
     @Test
     fun bombClearsBlobAndChains() {
-        val g = Game(1, 8)
+        val g = classic(1, 8)
         load(g, *emptyRows())
         val b = g.board
         b.grid[3][3] = b.create(2, Kind.BOMB)
@@ -178,7 +178,7 @@ class GameTest {
 
     @Test
     fun cakeWithNormalClearsThatColor() {
-        val g = Game(1, 9)
+        val g = classic(1, 9)
         load(g, *emptyRows())
         val b = g.board
         b.grid[0][0] = b.create(-1, Kind.CAKE)
@@ -192,7 +192,7 @@ class GameTest {
 
     @Test
     fun cakeCakeClearsEverything() {
-        val g = Game(1, 10)
+        val g = classic(1, 10)
         load(g, *emptyRows())
         val b = g.board
         b.grid[0][0] = b.create(-1, Kind.CAKE)
@@ -204,7 +204,7 @@ class GameTest {
 
     @Test
     fun stripePlusStripeMakesCross() {
-        val g = Game(1, 11)
+        val g = classic(1, 11)
         load(g, *emptyRows())
         val b = g.board
         b.grid[3][3] = b.create(1, Kind.STRIPE_H)
@@ -217,7 +217,7 @@ class GameTest {
 
     @Test
     fun bombPlusBombIsHuge() {
-        val g = Game(1, 12)
+        val g = classic(1, 12)
         load(g, *emptyRows())
         val b = g.board
         b.grid[3][3] = b.create(1, Kind.BOMB)
@@ -229,7 +229,7 @@ class GameTest {
 
     @Test
     fun gravityRefillsEverythingAndSpawnsAbove() {
-        val g = Game(1, 13)
+        val g = classic(1, 13)
         val b = g.board
         for (c in 0 until COLS) { b.grid[7][c] = null; b.grid[6][c] = null }
         b.grid[0][0] = null
@@ -253,7 +253,7 @@ class GameTest {
 
     @Test
     fun noMovesBoardGetsShuffledAtTurnEnd() {
-        val g = Game(1, 14)
+        val g = classic(1, 14)
         // Bretter ohne Zug: Muster mit Periode (2x2-Blöcke aus 4 Farben, versetzt) — notfalls prüft der Test nur das Ergebnis
         val b = g.board
         for (r in 0 until ROWS) for (c in 0 until COLS) {
@@ -302,7 +302,7 @@ class GameTest {
 
     @Test
     fun freshGameHasNoStarsAndFullMoves() {
-        val g = Game(4, 15)
+        val g = classic(4, 15)
         assertEquals(0, g.stars())
         assertEquals(g.config.moves, g.movesLeft)
         assertFalse(g.targetReached)
@@ -310,7 +310,7 @@ class GameTest {
 
     @Test
     fun clearingCandiesBreaksIceLayerByLayer() {
-        val g = Game(2, 20)
+        val g = classic(2, 20)
         load(g, *emptyRows())
         val b = g.board
         for (r in 0 until ROWS) for (c in 0 until COLS) b.ice[r][c] = 0
@@ -328,7 +328,7 @@ class GameTest {
 
     @Test
     fun cagedCandyCannotBeSwappedButOpensOnMatch() {
-        val g = Game(1, 21)
+        val g = classic(1, 21)
         load(g, *emptyRows())
         val b = g.board
         b.grid[7][0] = b.create(4); b.grid[7][1] = b.create(4); b.grid[7][2] = b.create(0); b.grid[7][3] = b.create(4)
@@ -350,21 +350,21 @@ class GameTest {
     @Test
     fun levelEndsAsSoonAsGoalIsMet() {
         // Eis-Level: nach dem Räumen des letzten Eises ist das Level geschafft, auch mit vielen Zügen übrig
-        val g = Game(2, 22)
+        val g = classic(2, 22)
         for (r in 0 until ROWS) for (c in 0 until COLS) g.board.ice[r][c] = 0
         assertTrue(g.goalsMet)
         assertTrue(g.movesLeft > 10)
         assertEquals(Outcome.WON, g.endTurn())
         assertEquals(3, g.stars())
         // solange Eis liegt, nicht
-        val h = Game(2, 23)
+        val h = classic(2, 23)
         assertFalse(h.goalsMet)
         assertEquals(0, h.stars())
     }
 
     @Test
     fun starsDependOnRemainingMoves() {
-        val g = Game(2, 24)
+        val g = classic(2, 24)
         for (r in 0 until ROWS) for (c in 0 until COLS) g.board.ice[r][c] = 0
         g.movesLeft = (g.config.moves * 0.5f).toInt(); assertEquals(3, g.stars())
         g.movesLeft = (g.config.moves * 0.2f).toInt(); assertEquals(2, g.stars())
@@ -373,7 +373,7 @@ class GameTest {
 
     @Test
     fun shuffleKeepsCagedCandiesInPlace() {
-        val g = Game(1, 25)
+        val g = classic(1, 25)
         val b = g.board
         b.grid[2][2]!!.locked = 1
         val id = b.grid[2][2]!!.id
@@ -587,11 +587,11 @@ class GameTest {
         assertTrue(swaps > 100)
         assertEquals(UNLIMITED_MOVES, g.movesLeft)
         repeat(5) { assertTrue(g.useShuffle()) }
-        Game(1, 1L); assertEquals(8, ROWS); assertEquals(8, COLS)
+        Game(1, 1L); assertEquals(9, ROWS); assertEquals(9, COLS)
     }
 
     @Test fun frozenCandyStaysPutAndCannotBeSwapped() {
-        val g = Game(1, 3L)
+        val g = classic(1, 3L)
         val b = g.board
         b.ice[4][3] = 1; b.ice[7][2] = 2
         val a = b.grid[4][3]!!; val low = b.grid[7][2]!!
@@ -603,5 +603,16 @@ class GameTest {
         for (r in 0 until ROWS) for (c in 0 until COLS) assertNotNull(b.grid[r][c])
         repeat(5) { b.shuffle() }
         assertTrue(a === b.grid[4][3] && low === b.grid[7][2])
+    }
+
+    /** Level mit 8×8-Feld, für die Tests mit fest vorgegebenen Brettmustern. */
+    private fun classic(level: Int, seed: Long): Game {
+        LevelConfig.standardSize = 8
+        try { return Game(level, seed) } finally { LevelConfig.standardSize = BASE_ROWS }
+    }
+
+    @Test fun levelsUseBiggerFields() {
+        assertEquals(9, LevelConfig.of(1).rows); assertEquals(9, LevelConfig.of(1).cols)
+        assertEquals(10, LevelConfig.of(5).rows); assertEquals(9, LevelConfig.of(5).cols)
     }
 }

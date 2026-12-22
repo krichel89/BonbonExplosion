@@ -4,14 +4,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-/** Feldgröße des laufenden Spiels: normal 8×8, im Entspannungs-Level größer. Setzt [Game] beim Start. */
-var ROWS = 8
-var COLS = 8
+/** Feldgröße des laufenden Spiels: normal 9×9, in jedem 5. Level und im Freien Spiel 9×10. Setzt [Game] beim Start. */
+var ROWS = 9
+var COLS = 9
 /** Nummer des Freien Spiels (keine Zugbegrenzung, größeres Feld) – kein Level der Reihe. */
 const val FREE_LEVEL = 0
-const val BIG_SIZE = 9
-const val BASE_ROWS = 8
-const val BASE_COLS = 8
+const val BIG_ROWS = 10
+const val BIG_COLS = 9
+const val BASE_ROWS = 9
+const val BASE_COLS = 9
 const val FREE_ROWS = 10
 const val FREE_COLS = 9
 
@@ -52,10 +53,13 @@ class LevelConfig(
     }
 
     companion object {
+        /** Kantenlänge normaler Level. Nur die Tests mit festen Brettmustern stellen 8 ein. */
+        var standardSize = BASE_ROWS
+
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 25, 22, 30, 28, 22, 31, 22, 34, 22, 45, 25, 30, 44, 35, 22, 34, 22,
-            23, 44, 29, 25, 45, 44, 26, 25, 45, 22, 44, 37, 45, 34, 45, 41, 45, 30, 37, 22
+            0, 22, 22, 22, 23, 22, 24, 44, 22, 30, 22, 38, 22, 32, 22, 34, 40, 22, 26, 37, 24,
+            22, 45, 22, 30, 34, 34, 22, 26, 44, 24, 30, 45, 30, 32, 34, 45, 24, 27, 45, 24
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
@@ -66,7 +70,7 @@ class LevelConfig(
 
         fun isFree(l: Int): Boolean = l == FREE_LEVEL
 
-        /** Jedes 5. Level (ab 5) hat ein größeres Feld (9×9) und etwas mehr Züge. */
+        /** Jedes 5. Level (ab 5) hat ein größeres Feld (9×10) und etwas mehr Züge. */
         fun isBig(l: Int): Boolean = l >= 5 && l % 5 == 0
 
         private val INTRO = arrayOf("S", "I", "B", "S", "SC", "B", "I", "SC", "IB", "BC", "IB", "SB")
@@ -78,12 +82,12 @@ class LevelConfig(
         fun isScoreLevel(l: Int): Boolean = 'S' in theme(l)
 
         private val SHAPES = arrayOf(
-            intArrayOf(0, 0, 0, 0, 0, 0, 0, 0),   // volles Feld
-            intArrayOf(3, 2, 1, 0, 0, 1, 2, 3),   // Pyramide
-            intArrayOf(0, 2, 0, 2, 2, 0, 2, 0),   // Burg
-            intArrayOf(0, 1, 2, 3, 3, 2, 1, 0),   // Tal
-            intArrayOf(2, 1, 0, 0, 0, 0, 1, 2),   // abgerundete Ecken
-            intArrayOf(0, 0, 3, 3, 3, 3, 0, 0)    // zwei Türme
+            intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0),   // volles Feld
+            intArrayOf(3, 2, 1, 0, 0, 0, 1, 2, 3),   // Pyramide
+            intArrayOf(0, 2, 0, 2, 0, 2, 0, 2, 0),   // Burg
+            intArrayOf(0, 1, 2, 3, 3, 3, 2, 1, 0),   // Tal
+            intArrayOf(2, 1, 0, 0, 0, 0, 0, 1, 2),   // abgerundete Ecken
+            intArrayOf(0, 0, 3, 3, 3, 3, 3, 0, 0)    // zwei Türme
         )
         const val SHAPE_COUNT = 6
 
@@ -96,19 +100,19 @@ class LevelConfig(
             val th = if (free) "" else theme(l)   // Freies Spiel: endlos, ohne Ziel, ohne Hindernisse
             val score = 'S' in th
             val big = !free && isBig(l)
-            val rows = if (free) FREE_ROWS else if (big) BIG_SIZE else BASE_ROWS
-            val cols = if (free) FREE_COLS else if (big) BIG_SIZE else BASE_COLS
+            val rows = if (free) FREE_ROWS else if (big) BIG_ROWS else standardSize
+            val cols = if (free) FREE_COLS else if (big) BIG_COLS else standardSize
             val moves = if (free) 0 else movesFor(l) + (if (big) 4 else 0)
             val factor = if ('B' in th || shapeOf(l) == 3) 8 else 10   // neben Blöcken und im engen Tal bleibt weniger Zeit für Punkte
             val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 600) * 50
             val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) + (if (free) 2 else if (big) 1 else 0) else 0
             val shape = if (free || big) 0 else shapeOf(l)
-            val top = if (free || big) IntArray(cols) else SHAPES[shape].copyOf()
+            val top = if (free || big) IntArray(cols) else SHAPES[shape].copyOf(cols)
             val ice = if ('I' in th) iceLayout(l, rows, cols, top) else emptyIce(rows, cols)
             val blocks = if (free) 0 else (if (big) 2 else 0) + when (th) {
-                "B" -> min(14, 5 + l / 2)
-                "BC" -> min(8, 3 + l / 3)
-                else -> if ('B' in th) min(7, 2 + l / 4) else 0
+                "B" -> min(16, 6 + l / 2)
+                "BC" -> min(10, 4 + l / 3)
+                else -> if ('B' in th) min(6, 2 + l / 4) else 0
             }
             return LevelConfig(
                 if (free) FREE_LEVEL else l, moves, target, if (l <= 3) 5 else 6, ice, cages,
@@ -139,7 +143,7 @@ class LevelConfig(
             cells.sortBy { if (preferred(it)) 0 else 1 }
             fun neighbours(p: Pos) = listOf(Pos(p.r - 1, p.c), Pos(p.r + 1, p.c), Pos(p.r, p.c - 1), Pos(p.r, p.c + 1))
                 .filter { ice[it.r][it.c] > 0 }
-            var count = min(14, 5 + level / 3) + (if (isBig(level)) 2 else 0)
+            var count = min(18, 6 + level / 3) + (if (isBig(level)) 2 else 0) - (if ('B' in theme(level)) 4 else 0)
             var total = 0
             for (p in cells) {
                 if (count == 0 || total >= iceBudget(level)) break
@@ -155,7 +159,7 @@ class LevelConfig(
         }
 
         /** Obergrenze der Eisschichten je Level. */
-        fun iceBudget(level: Int): Int = min(22, 6 + level)
+        fun iceBudget(level: Int): Int = min(28, 8 + level)
     }
 }
 

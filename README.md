@@ -69,7 +69,7 @@ Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne
 
 ## Größere Felder und Feuerwerk
 
-- Jedes 5. Level (5, 10, 15 …) hat ein größeres Feld (9×9), etwas mehr Züge und ein paar Hindernisse mehr.
+- Jedes 5. Level (5, 10, 15 …) hat ein größeres Feld (9×10), etwas mehr Züge und ein paar Hindernisse mehr.
 - Statt Lob-Texten („Lecker!“, „Süß!“ …) gibt es ein Feuerwerk: ganz klein bei Streifen-Bonbon, größer bei Bombe/Fisch/Torte und bei längeren Ketten (bis zu drei Ringe mit mehr Funken).
 
 ## Juwelen-Look
@@ -83,3 +83,7 @@ Zugvorschläge gibt es nicht. Nur die Torte bzw. der bunte Diamant funkelt; die 
 - Höchstens **2 Schichten**, durchsichtiger gezeichnet.
 - Bonbons unter Eis sind **festgefroren**: nicht tauschbar, sie fallen nicht und werden nicht gemischt. Jede Reihe oder Explosion, die sie erfasst, trägt eine Schicht ab; mit der letzten Schicht wird auch das Bonbon geräumt.
 - Ein Level hat entweder Eis **oder** Käfige. Die Züge je Level wurden neu mit dem Bot kalibriert.
+
+## Feldgröße
+
+Alle Level haben **9×9** Felder, jedes 5. Level **9×10**. Züge neu kalibriert.
