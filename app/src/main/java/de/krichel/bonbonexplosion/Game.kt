@@ -55,11 +55,12 @@ class LevelConfig(
     companion object {
         /** Kantenlänge normaler Level. Nur die Tests mit festen Brettmustern stellen 8 ein. */
         var standardSize = BASE_ROWS
+        var standardCols = BASE_COLS
 
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 22, 22, 22, 37, 22, 38, 22, 32, 22, 22, 22, 33, 39, 22, 26, 38, 23,
-            22, 35, 22, 27, 30, 39, 22, 26, 45, 23, 24, 37, 22, 29, 38, 39, 22, 24, 39, 23
+            0, 22, 22, 22, 22, 22, 22, 37, 22, 23, 22, 29, 22, 22, 22, 33, 38, 22, 23, 33, 23,
+            22, 39, 22, 25, 30, 38, 22, 22, 45, 23, 22, 35, 22, 27, 38, 31, 22, 23, 45, 23
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
@@ -101,7 +102,7 @@ class LevelConfig(
             val score = 'S' in th
             val big = !free && isBig(l)
             val rows = if (free) FREE_ROWS else if (big) BIG_ROWS else standardSize
-            val cols = if (free) FREE_COLS else if (big) BIG_COLS else standardSize
+            val cols = if (free) FREE_COLS else if (big) BIG_COLS else standardCols
             val moves = if (free) 0 else movesFor(l) + (if (big) 4 else 0)
             val factor = if ('B' in th || shapeOf(l) == 3) 8 else 10   // neben Blöcken und im engen Tal bleibt weniger Zeit für Punkte
             val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 600) * 50

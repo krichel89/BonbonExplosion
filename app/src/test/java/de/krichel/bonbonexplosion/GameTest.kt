@@ -607,8 +607,8 @@ class GameTest {
 
     /** Level mit 8×8-Feld, für die Tests mit fest vorgegebenen Brettmustern. */
     private fun classic(level: Int, seed: Long): Game {
-        LevelConfig.standardSize = 8
-        try { return Game(level, seed) } finally { LevelConfig.standardSize = BASE_ROWS }
+        LevelConfig.standardSize = 8; LevelConfig.standardCols = 8
+        try { return Game(level, seed) } finally { LevelConfig.standardSize = BASE_ROWS; LevelConfig.standardCols = BASE_COLS }
     }
 
     @Test fun levelsUseBiggerFields() {
