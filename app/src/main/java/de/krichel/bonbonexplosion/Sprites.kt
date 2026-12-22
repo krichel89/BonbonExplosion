@@ -23,16 +23,16 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
 
     companion object {
         val BASE = intArrayOf(
-            0xFFE8344E.toInt(), 0xFFFF8A1F.toInt(), 0xFFFFD21F.toInt(),
-            0xFF33C94B.toInt(), 0xFF2E86FF.toInt(), 0xFFA24DF0.toInt()
+            0xFFFF4D66.toInt(), 0xFFFF9C36.toInt(), 0xFFFFE03A.toInt(),
+            0xFF45DE60.toInt(), 0xFF4A9BFF.toInt(), 0xFFB766FF.toInt()
         )
         val LIGHT = intArrayOf(
             0xFFFF9AA8.toInt(), 0xFFFFD08A.toInt(), 0xFFFFF4A0.toInt(),
             0xFFA6F5B0.toInt(), 0xFFA8D2FF.toInt(), 0xFFE2BAFF.toInt()
         )
         val DARK = intArrayOf(
-            0xFF9E1230.toInt(), 0xFFB85600.toInt(), 0xFFC79A00.toInt(),
-            0xFF17802A.toInt(), 0xFF1245B8.toInt(), 0xFF5E1AA8.toInt()
+            0xFFC41F40.toInt(), 0xFFDB7000.toInt(), 0xFFE0B000.toInt(),
+            0xFF22A038.toInt(), 0xFF2262DC.toInt(), 0xFF7B2FD0.toInt()
         )
         const val NUM_COLORS = 6
     }
@@ -180,7 +180,13 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
             )
         }
         if (cut == null) cv.drawPath(shape, fill)
-        if (cut != null) drawGem(cv, color, cut, R)
+        if (cut != null) {
+            // heller Grund, damit die durchscheinenden Steine vor dunklem Hintergrund leuchten
+            val under = Paint(Paint.ANTI_ALIAS_FLAG)
+            under.color = withAlpha(mix(gemBase(color), LIGHT[color], 0.5f), 0x90)
+            cv.drawPath(shape, under)
+            drawGem(cv, color, cut, R)
+        }
 
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -278,8 +284,8 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         }
     }
 
-    private fun gemBase(c: Int) = if (c == 2) 0xFFFFDD10.toInt() else BASE[c]
-    private fun gemDark(c: Int) = if (c == 2) 0xFFE8A600.toInt() else DARK[c]
+    private fun gemBase(c: Int) = if (c == 2) 0xFFFFE83A.toInt() else BASE[c]
+    private fun gemDark(c: Int) = if (c == 2) 0xFFF0B400.toInt() else DARK[c]
 
     /** Jede Farbe hat ihren eigenen, durchscheinenden Facettenschliff. */
     private fun drawGem(cv: Canvas, c: Int, P: List<Pair<Float, Float>>, R: Float) {

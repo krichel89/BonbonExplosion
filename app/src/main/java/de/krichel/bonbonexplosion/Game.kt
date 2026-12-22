@@ -480,7 +480,10 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
             val kind = if (longest.horizontal) Kind.STRIPE_V else Kind.STRIPE_H
             return Creation(pos, kind, g.color)
         }
-        return null
+        // 2x2-Block mit angehängter Dreierreihe: trotzdem ein Fisch-Bonbon
+        val square = g.runs.firstOrNull { it.square } ?: return null
+        val pos = prefer.firstOrNull { it in square.cells } ?: square.cells.first()
+        return Creation(pos, Kind.FISH, g.color)
     }
 
     fun applyGravity(): List<Board.Spawn> = board.applyGravity()

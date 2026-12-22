@@ -175,7 +175,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         }
         bgShader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(0xFF4A1A7A.toInt(), 0xFFB03A9E.toInt(), 0xFFFF7E6B.toInt()),
+            intArrayOf(0xFF1B1C20.toInt(), 0xFF121316.toInt(), 0xFF2A2B31.toInt()),
             floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
         )
     }
@@ -805,7 +805,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
     private fun glass(c: Canvas, r: RectF, radius: Float, alpha: Int = 0x55) {
         p.shader = null
-        p.color = (alpha shl 24) or 0x00200A3C
+        p.color = (alpha shl 24) or 0x000C0D10
         c.drawRoundRect(r, radius, radius, p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 1.5f * d
@@ -913,7 +913,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         // Eine zusammenhängende Grundplatte entlang der Säulen (einzelne Platten würden sich überlappen)
         val plate = platePath(g.board.top, 5f * d)
         p.pathEffect = CornerPathEffect(14f * d)
-        p.color = 0x77200A3C
+        p.color = 0x66000000
         c.drawPath(plate, p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 2f * d
@@ -1053,8 +1053,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
         for (pass in 0 until 2) {
-            p.strokeWidth = (if (pass == 0) 4.6f else 2.4f) * d
-            p.color = if (pass == 0) ((alpha * 0.85f).toInt() shl 24) or 0x00455A64 else (alpha shl 24) or 0x00DDE6EA
+            p.strokeWidth = (if (pass == 0) 2.6f else 1.2f) * d
+            p.color = if (pass == 0) ((alpha * 0.45f).toInt() shl 24) or 0x00263238 else ((alpha * 0.8f).toInt() shl 24) or 0x00DDE6EA
             rect.set(x - h, y - h, x + h, y + h)
             c.drawRoundRect(rect, 7f * d, 7f * d, p)
             for (k in -1..1) c.drawLine(x + k * h * 0.5f, y - h, x + k * h * 0.5f, y + h, p)

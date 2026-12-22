@@ -615,4 +615,16 @@ class GameTest {
         assertEquals(9, LevelConfig.of(1).rows); assertEquals(9, LevelConfig.of(1).cols)
         assertEquals(10, LevelConfig.of(5).rows); assertEquals(9, LevelConfig.of(5).cols)
     }
+
+    @Test fun squareWithAttachedLineStillMakesFish() {
+        val g = classic(1, 40L)
+        val b = g.board
+        // Grundmuster ohne Treffer, darin ein 2x2 (Farbe 0), an dem eine Dreierreihe hängt
+        for (r in 0 until ROWS) for (c in 0 until COLS) b.grid[r][c] = b.create(1 + (c + 2 * r) % 4)
+        for ((r, c) in listOf(6 to 0, 6 to 1, 6 to 2, 7 to 0, 7 to 2)) b.grid[r][c] = b.create(0)
+        b.grid[7][1] = b.create(5)
+        assertEquals(SwapResult.OK, g.trySwap(Pos(7, 1), Pos(7, 2)))
+        val step = g.resolveStep()!!
+        assertTrue(step.created.any { it.candy.kind == Kind.FISH })
+    }
 }
