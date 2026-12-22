@@ -7,6 +7,8 @@ import kotlin.random.Random
 /** Feldgröße des laufenden Spiels: normal 8×8, im Entspannungs-Level größer. Setzt [Game] beim Start. */
 var ROWS = 8
 var COLS = 8
+/** Nummer des Freien Spiels (keine Zugbegrenzung, größeres Feld) – kein Level der Reihe. */
+const val FREE_LEVEL = 0
 const val BASE_ROWS = 8
 const val BASE_COLS = 8
 const val FREE_ROWS = 10
@@ -61,14 +63,13 @@ class LevelConfig(
         /** Zusatzzüge gegenüber der Bot-Kalibrierung: das Spiel soll insgesamt leichter sein. */
         private const val EASE_MOVES = 3
 
-        /** Jedes 10. Level ist ein Entspannungs-Level ohne Zugbegrenzung. */
-        fun isFree(l: Int): Boolean = l >= 10 && l % 10 == 0
+        fun isFree(l: Int): Boolean = l == FREE_LEVEL
 
         private val INTRO = arrayOf("S", "I", "B", "S", "IC", "B", "I", "SC", "IB", "BC", "ICB", "SB")
         private val CYCLE = arrayOf("IC", "B", "SC", "IB", "SC", "ICB", "I", "BC", "SB", "ICB")
 
         /** Thema des Levels als Buchstaben (S, I, C, B, O). */
-        fun theme(l: Int): String = if (isFree(l)) "ICB" else if (l <= INTRO.size) INTRO[l - 1] else CYCLE[(l - INTRO.size - 1) % CYCLE.size]
+        fun theme(l: Int): String = if (l <= INTRO.size) INTRO[l - 1] else CYCLE[(l - INTRO.size - 1) % CYCLE.size]
 
         fun isScoreLevel(l: Int): Boolean = 'S' in theme(l)
 
@@ -86,10 +87,10 @@ class LevelConfig(
         fun shapeOf(l: Int): Int = if (l <= 3) 0 else (l * 7 + l / 3) % SHAPE_COUNT
 
         fun of(level: Int): LevelConfig {
-            val l = level.coerceAtLeast(1)
-            val th = theme(l)
+            val free = isFree(level)
+            val l = if (free) 20 else level.coerceAtLeast(1)   // das Freie Spiel nimmt die Zutaten von Level 20
+            val th = if (free) "ICB" else theme(l)
             val score = 'S' in th
-            val free = isFree(l)
             val rows = if (free) FREE_ROWS else BASE_ROWS
             val cols = if (free) FREE_COLS else BASE_COLS
             val moves = if (free) 0 else movesFor(l)
@@ -106,7 +107,7 @@ class LevelConfig(
                 else -> if ('B' in th) min(7, 2 + l / 4) else 0
             }
             return LevelConfig(
-                l, moves, target, if (l <= 3) 5 else 6, ice, cages,
+                if (free) FREE_LEVEL else l, moves, target, if (l <= 3) 5 else 6, ice, cages,
                 blocks, 1, shape, top, rows, cols, free
             )
         }
@@ -143,7 +144,7 @@ class LevelConfig(
         }
 
         /** Obergrenze der Eisschichten je Level. Gekürzt wird von den Ecken/Rändern her, denn dort ist Eis am schwersten zu räumen. */
-        fun iceBudget(level: Int): Int = min(40, 10 + 2 * level) + (if (isFree(level)) 12 else 0)
+        fun iceBudget(level: Int): Int = min(40, 10 + 2 * level)
 
         private fun trimToBudget(ice: Array<IntArray>, level: Int) {
             var total = ice.sumOf { it.sum() }

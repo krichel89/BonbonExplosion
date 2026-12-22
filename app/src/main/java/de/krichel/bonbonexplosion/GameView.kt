@@ -187,7 +187,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val g = Game(level)
         game = g
         layoutAll()
-        menuLevel = level
+        if (level != FREE_LEVEL) menuLevel = level
         screen = Screen.PLAY
         ended = false
         finaleOn = false
@@ -214,7 +214,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 level == 5 -> "Neu: Käfig-Bonbons!"
                 level == 7 -> "Neu: Dickes Eis!"
                 level == 13 -> "Neu: Eis in 3 Lagen!"
-                LevelConfig.isFree(level) -> "Entspannt: keine Zugbegrenzung, größeres Feld!"
+                LevelConfig.isFree(level) -> "Freies Spiel: keine Zugbegrenzung!"
                 level == 3 -> "Neu: Blöcke! Räume daneben ab."
                 level == 4 -> "Neu: Spielfelder mit Form!"
                 else -> "Level $level: ${g.config.goalText()}"
@@ -432,7 +432,9 @@ class GameView(context: Context, private val store: Store, private val versionNa
         ended = true
         turnActive = true
         if (!won) showBanner("Keine Züge mehr!")
-        if (won) {
+        if (g.level == FREE_LEVEL) {
+            // Freies Spiel: zählt nicht für die Level-Reihe
+        } else if (won) {
             store.record(g.level, g.stars(), g.score)
             if (g.level >= store.unlocked) store.unlocked = g.level + 1
             menuLevel = min(g.level + 1, store.unlocked)
@@ -834,7 +836,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             cv.drawRoundRect(r.centerX() - 9f * d, r.centerY() - 10f * d, r.centerX() - 9f * d + bw, r.centerY() + 10f * d, 2f * d, 2f * d, p)
             cv.drawRoundRect(r.centerX() + 4f * d, r.centerY() - 10f * d, r.centerX() + 4f * d + bw, r.centerY() + 10f * d, 2f * d, 2f * d, p)
         }
-        text(c, "Level ${g.level}", w / 2f, top + 31f * d, 25f * d, 0xFFFFFFFF.toInt())
+        text(c, if (g.level == FREE_LEVEL) "Freies Spiel" else "Level ${g.level}", w / 2f, top + 31f * d, 25f * d, 0xFFFFFFFF.toInt())
 
         val mb = RectF(w - 12f * d - 84f * d, top - 2f * d, w - 12f * d, top + 48f * d)
         glass(c, mb, 14f * d, 0x77)
@@ -1235,6 +1237,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
         c.save(); c.scale(pulse, pulse, play.centerX(), play.centerY())
         button(c, play, "Spielen", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 30f * d) { startLevel(menuLevel) }
         c.restore()
+        val fb = RectF(play.left + 20f * d, play.bottom + 12f * d, play.right - 20f * d, play.bottom + 12f * d + 46f * d)
+        button(c, fb, "Freies Spiel (ohne Züge)", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 16f * d) { startLevel(FREE_LEVEL) }
 
         text(c, "Version $versionName", w / 2f, h - 18f * d, 12f * d, 0x99FFFFFF.toInt(), outline = false)
     }
@@ -1310,7 +1314,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val bw = r.width() - 60f * d
         val bh = 52f * d
         var y = r.top + 246f * d
-        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), "Nächstes Level", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 22f * d) { startLevel(g.level + 1) }
+        button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + bw, y + bh), if (g.level == FREE_LEVEL) "Neues Spiel" else "Nächstes Level", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 22f * d) { startLevel(if (g.level == FREE_LEVEL) FREE_LEVEL else g.level + 1) }
         y += bh + 12f * d
         val half = (bw - 12f * d) / 2f
         button(c, RectF(r.left + 30f * d, y, r.left + 30f * d + half, y + 46f * d), "Nochmal", 0xFFFFC857.toInt(), 0xFFE08A00.toInt(), 18f * d) { startLevel(g.level) }

@@ -63,6 +63,6 @@ Jedes Level hat ein Thema aus Bausteinen: **S** Punkte-Ziel, **I** Eis, **C** K�
 ## Joker
 Unter dem Feld: **Mischen** (2×), **Hammer** (2×, zerschlägt ein Feld) und **Bumm** (1×, 3×3-Explosion). Joker kosten keinen Zug und gelten pro Level. Hammer und Bumm: Knopf antippen, dann das Ziel-Bonbon.
 
-## Entspannungs-Level
+## Freies Spiel
 
-Jedes 10. Level (10, 20, 30 …) hat **keine Zugbegrenzung** und ein **größeres Feld (9×10)**. Ziel: Eis, Käfige und Blöcke räumen. Die Zugzahl zeigt „∞“, es gibt immer 3 Sterne, und das Finale läuft mit pauschal 5 Bonus-Zügen.
+Im Menü unter „Spielen“ gibt es das **Freie Spiel**: keine Zugbegrenzung, größeres Feld (9×10), Ziel ist, Eis, Käfige und Blöcke zu räumen. Die Zugzahl zeigt „∞“, es gibt keine Sterne-Wertung und es zählt nicht für die Level-Reihe. „Neues Spiel“ startet ein frisches Feld; das Finale läuft mit pauschal 5 Bonus-Zügen.
