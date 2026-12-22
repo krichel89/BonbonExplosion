@@ -11,6 +11,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -179,13 +180,13 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
             )
         }
         if (cut == null) cv.drawPath(shape, fill)
-        if (cut != null) drawFacets(cv, cut, IntArray(cut.size) { BASE[color] }, IntArray(cut.size) { LIGHT[color] }, IntArray(cut.size) { DARK[color] })
+        if (cut != null) drawGem(cv, color, cut, R)
 
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = R * 0.07f
-            this.color = if (gems) LIGHT[color] else DARK[color]
-            if (gems) strokeWidth = R * 0.05f
+            this.color = if (gems) withAlpha(mix(gemBase(color), LIGHT[color], 0.35f), 0xB0) else DARK[color]
+            if (gems) strokeWidth = R * 0.035f
             pathEffect = round
         }
         cv.drawPath(shape, stroke)
@@ -210,8 +211,11 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         // Glanzlicht
         if (gems) {
             drawSheen(cv, R)
-            drawGlint(cv, -R * 0.34f, -R * 0.36f, R * 0.3f)
-            drawGlint(cv, R * 0.34f, R * 0.4f, R * 0.13f)
+            // Glanzpunkt je nach Form an anderer Stelle
+            val gx = floatArrayOf(-0.5f, -0.34f, -0.12f, -0.3f, -0.22f, 0.22f)[color]
+            val gy = floatArrayOf(-0.5f, -0.36f, -0.45f, -0.55f, -0.2f, -0.38f)[color]
+            drawGlint(cv, gx * R, gy * R, R * 0.3f)
+            drawGlint(cv, R * 0.28f, R * 0.38f, R * 0.11f)
         } else {
             white.alpha = 175
             cv.save()
@@ -258,16 +262,112 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         return bmp
     }
 
-    /** Umriss des Schliffs als Punktfolge (x0, y0, x1, y1 …) – im Uhrzeigersinn. */
+    /** Umriss des Schliffs als Punktfolge – im Uhrzeigersinn. */
     private fun gemOutline(color: Int, R: Float): List<Pair<Float, Float>> {
         fun pts(vararg v: Float) = (v.indices step 2).map { v[it] * R to v[it + 1] * R }
         return when (color) {
-            0 -> pts(0f, -0.45f, 0.45f, -0.88f, 0.9f, -0.68f, 1.02f, -0.18f, 0.6f, 0.42f, 0f, 1.0f, -0.6f, 0.42f, -1.02f, -0.18f, -0.9f, -0.68f, -0.45f, -0.88f)
-            1 -> (0 until 10).map { val a = Math.toRadians((-90 + it * 36).toDouble()); (cos(a) * 0.96f * R).toFloat() to (sin(a) * 0.96f * R).toFloat() }
-            2 -> pts(0f, -1.02f, 0.45f, -0.45f, 1.05f, 0.62f, 0.62f, 0.86f, -0.62f, 0.86f, -1.05f, 0.62f, -0.45f, -0.45f)
-            3 -> pts(-0.5f, -0.92f, 0.5f, -0.92f, 0.82f, -0.6f, 0.82f, 0.6f, 0.5f, 0.92f, -0.5f, 0.92f, -0.82f, 0.6f, -0.82f, -0.6f)
-            4 -> pts(0f, -1.05f, 0.5f, -0.42f, 0.86f, 0.18f, 0.78f, 0.68f, 0.38f, 0.98f, -0.38f, 0.98f, -0.78f, 0.68f, -0.86f, 0.18f, -0.5f, -0.42f)
-            else -> pts(-0.52f, -0.9f, 0.52f, -0.9f, 1.04f, 0f, 0.52f, 0.9f, -0.52f, 0.9f, -1.04f, 0f)
+            0 -> pts(0f, -0.48f, 0.28f, -0.82f, 0.62f, -0.92f, 0.92f, -0.7f, 1.04f, -0.3f, 0.9f, 0.14f, 0.5f, 0.56f, 0f, 1.02f, -0.5f, 0.56f, -0.9f, 0.14f, -1.04f, -0.3f, -0.92f, -0.7f, -0.62f, -0.92f, -0.28f, -0.82f)   // Herz
+            1 -> (0 until 16).map { val a = Math.toRadians(-90 + it * 22.5); (cos(a) * 0.94 * R).toFloat() to (sin(a) * 0.94 * R).toFloat() }   // Brillant
+            2 -> pts(0f, -1.04f, 0.3f, -0.62f, 1.08f, 0.7f, 0.8f, 0.88f, -0.8f, 0.88f, -1.08f, 0.7f, -0.3f, -0.62f)   // Dreieck
+            3 -> pts(-0.38f, -1.0f, 0.38f, -1.0f, 0.68f, -0.72f, 0.68f, 0.72f, 0.38f, 1.0f, -0.38f, 1.0f, -0.68f, 0.72f, -0.68f, -0.72f)   // schmaler Smaragd
+            4 -> pts(0f, -1.1f, 0.34f, -0.6f, 0.68f, -0.1f, 0.78f, 0.38f, 0.62f, 0.76f, 0.3f, 0.98f, 0f, 1.04f, -0.3f, 0.98f, -0.62f, 0.76f, -0.78f, 0.38f, -0.68f, -0.1f, -0.34f, -0.6f)   // Tropfen
+            else -> {   // Marquise, schräg
+                val c = 0.70710677f
+                pts(0f, -1.22f, 0.38f, -0.86f, 0.62f, -0.42f, 0.72f, 0f, 0.62f, 0.42f, 0.38f, 0.86f, 0f, 1.22f, -0.38f, 0.86f, -0.62f, 0.42f, -0.72f, 0f, -0.62f, -0.42f, -0.38f, -0.86f).map { (x, y) -> (x - y) * c to (x + y) * c }
+            }
+        }
+    }
+
+    private fun gemBase(c: Int) = if (c == 2) 0xFFFFDD10.toInt() else BASE[c]
+    private fun gemDark(c: Int) = if (c == 2) 0xFFE8A600.toInt() else DARK[c]
+
+    /** Jede Farbe hat ihren eigenen, durchscheinenden Facettenschliff. */
+    private fun drawGem(cv: Canvas, c: Int, P: List<Pair<Float, Float>>, R: Float) {
+        val n = P.size
+        val base = gemBase(c)
+        val dark = gemDark(c)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.006f; color = 0x2AFFFFFF }
+        fun lit(q: List<Pair<Float, Float>>): Float {
+            var mx = 0f; var my = 0f
+            for ((x, y) in q) { mx += x / q.size; my += y / q.size }
+            val len = kotlin.math.sqrt(mx * mx + my * my).coerceAtLeast(1f)
+            return -(mx * 0.6f + my * 0.8f) / len
+        }
+        fun facet(q: List<Pair<Float, Float>>, shade: Float, alpha: Int) {
+            val sh = shade.coerceIn(-1f, 1f)
+            val rgb = if (sh >= 0f) mix(base, LIGHT[c], sh) else mix(base, dark, -sh)
+            fill.color = withAlpha(rgb, if (c == 2) min(255, alpha + 0x30) else alpha)
+            val path = polygon(q)
+            cv.drawPath(path, fill)
+            cv.drawPath(path, edge)
+        }
+        fun scaled(q: Pair<Float, Float>, k: Float, ox: Float = 0f, oy: Float = 0f) =
+            ox + (q.first - ox) * k to oy + (q.second - oy) * k
+        fun table(q: List<Pair<Float, Float>>, mid: Int = 0x60, end: Int = 0xC8) {
+            val path = polygon(q)
+            val g = Paint(Paint.ANTI_ALIAS_FLAG)
+            g.shader = LinearGradient(
+                -R * 0.4f, -R * 0.4f, R * 0.45f, R * 0.45f,
+                intArrayOf(withAlpha(mix(base, dark, 0.45f), 0xA0), withAlpha(base, mid), withAlpha(LIGHT[c], end)),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            )
+            cv.drawPath(path, g)
+            edge.color = 0x38FFFFFF
+            cv.drawPath(path, edge)
+            edge.color = 0x2AFFFFFF
+        }
+        val mid = 0f to 0f
+        when (c) {
+            3 -> {   // Treppenschliff
+                val rings = floatArrayOf(1f, 0.76f, 0.54f, 0.32f)
+                for (r in 0 until 3) for (i in 0 until n) {
+                    val j = (i + 1) % n
+                    val q = listOf(scaled(P[i], rings[r]), scaled(P[j], rings[r]), scaled(P[j], rings[r + 1]), scaled(P[i], rings[r + 1]))
+                    val sh = lit(q) * (if (r % 2 == 0) 1f else -0.8f) + (if (r == 1) 0.15f else -0.1f)
+                    facet(q, sh, intArrayOf(0xB0, 0x80, 0x98)[r])
+                }
+                table(P.map { scaled(it, rings[3]) }, 0x50, 0xE0)
+            }
+            1 -> {   // Brillant: Sternfacetten
+                val T = (0 until n step 2).map { scaled(P[it], 0.55f) }
+                val m = T.size
+                for (j in 0 until m) {
+                    val a = P[2 * j]; val b = P[2 * j + 1]; val d = P[(2 * j + 2) % n]
+                    val t0 = T[j]; val t1 = T[(j + 1) % m]
+                    listOf(t0, a, b).let { facet(it, lit(it) + 0.55f, 0xB8) }
+                    listOf(t0, b, t1).let { facet(it, lit(it) - 0.45f, 0x78) }
+                    listOf(t1, b, d).let { facet(it, lit(it) + 0.15f, 0xA0) }
+                }
+                table(T)
+                for (j in 0 until m) facet(listOf(mid, T[j], T[(j + 1) % m]), if (j % 2 == 0) 0.7f else -0.5f, 0x50)
+            }
+            0, 2, 4 -> {   // Fächerschliff
+                val oy = when (c) { 0 -> -0.08f * R; 2 -> 0.2f * R; else -> 0.3f * R }
+                val T = P.map { scaled(it, 0.42f, 0f, oy) }
+                for (i in 0 until n) {
+                    val j = (i + 1) % n
+                    val even = i % 2 == 0
+                    listOf(P[i], P[j], T[i]).let { facet(it, lit(it) + (if (even) 0.5f else -0.4f), if (even) 0xB0 else 0x80) }
+                    listOf(P[j], T[j], T[i]).let { facet(it, lit(it) - (if (even) 0.3f else -0.45f), if (even) 0x78 else 0xA8) }
+                }
+                table(T)
+                for (i in 0 until n step 2) facet(listOf(0f to oy, T[i], T[(i + 1) % n]), 0.6f, 0x50)
+            }
+            else -> {   // Marquise mit Mittelgrat
+                val T = P.map { scaled(it, 0.5f) }
+                for (i in 0 until n) {
+                    val j = (i + 1) % n
+                    val q = listOf(P[i], P[j], T[j], T[i])
+                    facet(q, lit(q) + (if (i % 2 == 0) 0.5f else -0.45f), if (i % 2 == 0) 0xA8 else 0x80)
+                }
+                for (i in 0 until n) {
+                    val sh = (if (i < 6) -0.35f else 0.65f) + (if (i % 3 == 0) 0.25f else -0.15f)
+                    facet(listOf(mid, T[i], T[(i + 1) % n]), sh, 0x90)
+                }
+                edge.color = 0x8CFFFFFF.toInt(); edge.strokeWidth = size * 0.012f
+                cv.drawLine(T[0].first, T[0].second, T[6].first, T[6].second, edge)
+            }
         }
     }
 
@@ -283,7 +383,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val k = 0.52f
         val n = pts.size
-        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.012f; color = 0xAAFFFFFF.toInt() }
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.012f; color = 0x40FFFFFF }
         for (i in 0 until n) {
             val (x0, y0) = pts[i]
             val (x1, y1) = pts[(i + 1) % n]
@@ -312,7 +412,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
     /** Schräger Lichtreflex über der oberen Hälfte. */
     private fun drawSheen(cv: Canvas, R: Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = LinearGradient(-R, -R, R * 0.2f, R * 0.2f, 0x99FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(-R, -R, R * 0.2f, R * 0.2f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         cv.drawPath(polygon(listOf(-1.2f * R to -1.2f * R, 0.9f * R to -1.2f * R, -1.2f * R to 0.9f * R)), p)
     }
 
@@ -323,7 +423,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
 
     private fun drawGlint(cv: Canvas, x: Float, y: Float, r: Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEEFFFFFF.toInt() }
-        val s = r * 0.18f
+        val s = r * 0.14f
         cv.drawPath(polygon(listOf(x to y - r, x + s to y - s, x + r to y, x + s to y + s, x to y + r, x - s to y + s, x - r to y, x - s to y - s)), p)
     }
 
