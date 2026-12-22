@@ -30,6 +30,10 @@ class Store(context: Context) {
     var unlocked: Int
         get() = sp.getInt("unlocked", 1).coerceAtLeast(1)
         set(v) { sp.edit().putInt("unlocked", v).apply() }
+    /** Darstellung als Juwelen statt Bonbons und Torten. */
+    var gems: Boolean
+        get() = sp.getBoolean("gems", false)
+        set(v) { sp.edit().putBoolean("gems", v).apply() }
 
     fun stars(level: Int): Int = sp.getInt("stars_$level", 0)
     fun best(level: Int): Int = sp.getInt("best_$level", 0)
@@ -166,7 +170,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         boardY = hudBottom + max(0f, (availH - boardH) / 2f)
         if (sprites == null || spriteSize != cell.toInt()) {
             spriteSize = cell.toInt()
-            sprites = Sprites(spriteSize)
+            sprites = Sprites(spriteSize, store.gems)
         }
         bgShader = LinearGradient(
             0f, 0f, 0f, h,
@@ -1274,6 +1278,14 @@ class GameView(context: Context, private val store: Store, private val versionNa
         c.restore()
         val fb = RectF(play.left + 20f * d, play.bottom + 12f * d, play.right - 20f * d, play.bottom + 12f * d + 46f * d)
         button(c, fb, if (store.best(FREE_LEVEL) > 0) "Freies Spiel · Rekord ${fmt(store.best(FREE_LEVEL))}" else "Freies Spiel (endlos)", 0xFF9AA5FF.toInt(), 0xFF4A5BD6.toInt(), 16f * d) { startLevel(FREE_LEVEL) }
+
+        val lw = 190f * d
+        val look = RectF(w - 14f * d - lw, topInset + 10f * d, w - 14f * d, topInset + 50f * d)
+        button(c, look, if (store.gems) "Look: Juwelen" else "Look: Bonbons", 0xFFC77DFF.toInt(), 0xFF7B2CBF.toInt(), 15f * d) {
+            store.gems = !store.gems
+            sprites = null
+            layoutAll()
+        }
 
         text(c, "Version $versionName", w / 2f, h - 18f * d, 12f * d, 0x99FFFFFF.toInt(), outline = false)
     }

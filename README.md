@@ -71,3 +71,7 @@ Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne
 
 - Jedes 5. Level (5, 10, 15 …) hat ein größeres Feld (9×9), etwas mehr Züge und ein paar Hindernisse mehr.
 - Statt Lob-Texten („Lecker!“, „Süß!“ …) gibt es ein Feuerwerk: ganz klein bei Streifen-Bonbon, größer bei Bombe/Fisch/Torte und bei längeren Ketten (bis zu drei Ringe mit mehr Funken).
+
+## Juwelen-Look
+
+Im Menü oben rechts lässt sich zwischen „Bonbons“ und „Juwelen“ umschalten (wird gespeichert). Jede Farbe hat einen eigenen Schliff, die Torte wird zum bunten Diamanten. Die Spielregeln bleiben gleich.

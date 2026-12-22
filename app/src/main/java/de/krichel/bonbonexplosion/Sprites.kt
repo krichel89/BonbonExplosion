@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.CornerPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -15,8 +16,9 @@ import kotlin.math.sin
 /**
  * Vorgerenderte Bonbon-Bilder. Jede Farbe hat eine eigene Form (auch ohne Farbsehen unterscheidbar):
  * 0 Herz, 1 Kugel, 2 Stern, 3 Würfel, 4 Tropfen, 5 Wickelbonbon.
+ * Mit [gems] als Juwelen: 0 Herzschliff, 1 Brillant, 2 Dreieck, 3 Smaragdschliff, 4 Tropfen, 5 Sechseck.
  */
-class Sprites(private val size: Int) {
+class Sprites(private val size: Int, private val gems: Boolean = false) {
 
     companion object {
         val BASE = intArrayOf(
@@ -35,7 +37,7 @@ class Sprites(private val size: Int) {
     }
 
     private val candies = Array(NUM_COLORS) { arrayOfNulls<Bitmap>(5) }
-    val cake: Bitmap = renderCake()
+    val cake: Bitmap = if (gems) renderDiamond() else renderCake()
     val aura: Bitmap = renderAura()
     private val blockWeak: Bitmap by lazy { renderBlock(false) }
     private val blockStrong: Bitmap by lazy { renderBlock(true) }
@@ -157,8 +159,9 @@ class Sprites(private val size: Int) {
         val cv = Canvas(bmp)
         val R = size * 0.42f
         cv.translate(size / 2f, size / 2f)
-        val shape = path(color, R)
-        val round = CornerPathEffect(R * 0.2f)
+        val cut = if (gems) gemOutline(color, R) else null
+        val shape = if (cut != null) polygon(cut) else path(color, R)
+        val round = CornerPathEffect(if (gems) R * 0.04f else R * 0.2f)
 
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = 0x66000000
@@ -176,6 +179,7 @@ class Sprites(private val size: Int) {
             )
         }
         cv.drawPath(shape, fill)
+        if (cut != null) drawFacets(cv, cut, IntArray(cut.size) { BASE[color] }, IntArray(cut.size) { LIGHT[color] }, IntArray(cut.size) { DARK[color] })
 
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -203,13 +207,17 @@ class Sprites(private val size: Int) {
             else -> {}
         }
         // Glanzlicht
-        white.alpha = 175
-        cv.save()
-        cv.rotate(-35f, -R * 0.38f, -R * 0.42f)
-        cv.drawOval(RectF(-R * 0.68f, -R * 0.58f, -R * 0.08f, -R * 0.26f), white)
-        cv.restore()
-        white.alpha = 120
-        cv.drawCircle(-R * 0.05f, -R * 0.62f, R * 0.06f, white)
+        if (gems) {
+            drawGlint(cv, -R * 0.3f, -R * 0.32f, R * 0.24f)
+        } else {
+            white.alpha = 175
+            cv.save()
+            cv.rotate(-35f, -R * 0.38f, -R * 0.42f)
+            cv.drawOval(RectF(-R * 0.68f, -R * 0.58f, -R * 0.08f, -R * 0.26f), white)
+            cv.restore()
+            white.alpha = 120
+            cv.drawCircle(-R * 0.05f, -R * 0.62f, R * 0.06f, white)
+        }
         cv.restore()
 
         if (kind == Kind.FISH) {
@@ -244,6 +252,78 @@ class Sprites(private val size: Int) {
             white.alpha = 245
             cv.drawPath(star, white)
         }
+        return bmp
+    }
+
+    /** Umriss des Schliffs als Punktfolge (x0, y0, x1, y1 …) – im Uhrzeigersinn. */
+    private fun gemOutline(color: Int, R: Float): List<Pair<Float, Float>> {
+        fun pts(vararg v: Float) = (v.indices step 2).map { v[it] * R to v[it + 1] * R }
+        return when (color) {
+            0 -> pts(0f, -0.45f, 0.45f, -0.88f, 0.9f, -0.68f, 1.02f, -0.18f, 0.6f, 0.42f, 0f, 1.0f, -0.6f, 0.42f, -1.02f, -0.18f, -0.9f, -0.68f, -0.45f, -0.88f)
+            1 -> (0 until 10).map { val a = Math.toRadians((-90 + it * 36).toDouble()); (cos(a) * 0.96f * R).toFloat() to (sin(a) * 0.96f * R).toFloat() }
+            2 -> pts(0f, -1.02f, 0.45f, -0.45f, 1.05f, 0.62f, 0.62f, 0.86f, -0.62f, 0.86f, -1.05f, 0.62f, -0.45f, -0.45f)
+            3 -> pts(-0.5f, -0.92f, 0.5f, -0.92f, 0.82f, -0.6f, 0.82f, 0.6f, 0.5f, 0.92f, -0.5f, 0.92f, -0.82f, 0.6f, -0.82f, -0.6f)
+            4 -> pts(0f, -1.05f, 0.5f, -0.42f, 0.86f, 0.18f, 0.78f, 0.68f, 0.38f, 0.98f, -0.38f, 0.98f, -0.78f, 0.68f, -0.86f, 0.18f, -0.5f, -0.42f)
+            else -> pts(-0.52f, -0.9f, 0.52f, -0.9f, 1.04f, 0f, 0.52f, 0.9f, -0.52f, 0.9f, -1.04f, 0f)
+        }
+    }
+
+    private fun polygon(pts: List<Pair<Float, Float>>): Path {
+        val p = Path()
+        pts.forEachIndexed { i, (x, y) -> if (i == 0) p.moveTo(x, y) else p.lineTo(x, y) }
+        p.close()
+        return p
+    }
+
+    /** Facetten: je Kante ein Trapez zur inneren Tafel, hell oben links, dunkel unten rechts. */
+    private fun drawFacets(cv: Canvas, pts: List<Pair<Float, Float>>, base: IntArray, light: IntArray, dark: IntArray) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val k = 0.52f
+        val n = pts.size
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.012f; color = 0x77FFFFFF }
+        for (i in 0 until n) {
+            val (x0, y0) = pts[i]
+            val (x1, y1) = pts[(i + 1) % n]
+            val mx = (x0 + x1) / 2f
+            val my = (y0 + y1) / 2f
+            val len = kotlin.math.sqrt(mx * mx + my * my).coerceAtLeast(1f)
+            val lit = -(mx * 0.6f + my * 0.8f) / len   // -1 (abgewandt) … 1 (zum Licht)
+            p.color = if (lit >= 0f) mix(base[i], light[i], lit) else mix(base[i], dark[i], -lit)
+            val facet = polygon(listOf(x0 to y0, x1 to y1, x1 * k to y1 * k, x0 * k to y0 * k))
+            cv.drawPath(facet, p)
+            cv.drawPath(facet, edge)
+        }
+        val table = polygon(pts.map { it.first * k to it.second * k })
+        p.shader = LinearGradient(-size * 0.2f, -size * 0.2f, size * 0.2f, size * 0.2f, mix(base[0], light[0], 0.7f), base[0], Shader.TileMode.CLAMP)
+        cv.drawPath(table, p)
+        cv.drawPath(table, edge)
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        fun ch(shift: Int) = ((a shr shift and 0xFF) + ((b shr shift and 0xFF) - (a shr shift and 0xFF)) * t).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    private fun drawGlint(cv: Canvas, x: Float, y: Float, r: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEEFFFFFF.toInt() }
+        val s = r * 0.18f
+        cv.drawPath(polygon(listOf(x to y - r, x + s to y - s, x + r to y, x + s to y + s, x to y + r, x - s to y + s, x - r to y, x - s to y - s)), p)
+    }
+
+    /** Juwelen-Ersatz für die Torte: ein Diamant, der in allen Farben funkelt. */
+    private fun renderDiamond(): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val R = size * 0.45f
+        cv.translate(size / 2f, size / 2f)
+        val cut = (0 until 12).map { val a = Math.toRadians((-90 + it * 30).toDouble()); (cos(a) * R).toFloat() to (sin(a) * R).toFloat() }
+        val white = 0xFFF4FBFF.toInt()
+        val tint = IntArray(12) { mix(white, BASE[it % NUM_COLORS], 0.55f) }
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000; maskFilter = BlurMaskFilter(R * 0.14f, BlurMaskFilter.Blur.NORMAL) }
+        cv.drawCircle(0f, R * 0.1f, R * 0.96f, shadow)
+        drawFacets(cv, cut, tint, IntArray(12) { white }, IntArray(12) { BASE[it % NUM_COLORS] })
+        drawGlint(cv, -R * 0.25f, -R * 0.25f, R * 0.5f)
+        drawGlint(cv, R * 0.45f, R * 0.35f, R * 0.22f)
         return bmp
     }
 
