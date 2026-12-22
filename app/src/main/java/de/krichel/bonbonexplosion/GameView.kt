@@ -186,6 +186,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private fun startLevel(level: Int) {
         val g = Game(level)
         game = g
+        layoutAll()
         menuLevel = level
         screen = Screen.PLAY
         ended = false
@@ -213,6 +214,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 level == 5 -> "Neu: Käfig-Bonbons!"
                 level == 7 -> "Neu: Dickes Eis!"
                 level == 13 -> "Neu: Eis in 3 Lagen!"
+                LevelConfig.isFree(level) -> "Entspannt: keine Zugbegrenzung, größeres Feld!"
                 level == 3 -> "Neu: Blöcke! Räume daneben ab."
                 level == 4 -> "Neu: Spielfelder mit Form!"
                 else -> "Level $level: ${g.config.goalText()}"
@@ -359,7 +361,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         turnActive = true
         showBanner("Finale!")
         haptic(HapticFeedbackConstants.LONG_PRESS)
-        val drops = g.dropJokers(min(8, max(3, g.movesLeft)))
+        val drops = g.dropJokers(min(8, max(3, g.spareMoves)))
         finaleQueue.clear()
         for ((i, pr) in drops.withIndex()) {
             val (oldId, cr) = pr
@@ -413,7 +415,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             t += 150
         }
         later(t + 150) {
-            val bonus = g.movesLeft * 150
+            val bonus = g.spareMoves * 150
             if (bonus > 0) {
                 g.addBonus(bonus)
                 showBanner("Zugbonus +${fmt(bonus)}")
@@ -837,9 +839,9 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val mb = RectF(w - 12f * d - 84f * d, top - 2f * d, w - 12f * d, top + 48f * d)
         glass(c, mb, 14f * d, 0x77)
         text(c, "Züge", mb.centerX(), mb.top + 15f * d, 12f * d, 0xCCFFFFFF.toInt(), outline = false)
-        val low = g.movesLeft <= 5
+        val low = !g.config.unlimited && g.movesLeft <= 5
         val pulse = if (low) 1f + 0.08f * sin(time * 9f) else 1f
-        text(c, g.movesLeft.toString(), mb.centerX(), mb.top + 41f * d, 27f * d * pulse, if (low) 0xFFFF8A80.toInt() else 0xFFFFFFFF.toInt())
+        text(c, if (g.config.unlimited) "∞" else g.movesLeft.toString(), mb.centerX(), mb.top + 41f * d, 27f * d * pulse, if (low) 0xFFFF8A80.toInt() else 0xFFFFFFFF.toInt())
 
         val y2 = top + 84f * d
         text(c, fmt(displayScore.toInt()), 16f * d, y2, 32f * d, 0xFFFFFFFF.toInt(), Paint.Align.LEFT)
@@ -1219,7 +1221,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val st = store.stars(menuLevel)
         for (i in 0 until 3) drawStar(c, w / 2f + (i - 1) * 30f * d, ly + 26f * d, 11f * d, st > i)
         val extra = if (cfg.cages > 0) "  ·  Käfige" else ""
-        text(c, "${cfg.goalText()}$extra  ·  ${cfg.moves} Züge", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
+        text(c, "${cfg.goalText()}$extra  ·  ${if (cfg.unlimited) "ohne Zugbegrenzung" else "${cfg.moves} Züge"}", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
 
         val ab = 46f * d
         val prev = RectF(w / 2f - 130f * d - ab / 2f, ly - 30f * d, w / 2f - 130f * d + ab / 2f, ly - 30f * d + ab)
@@ -1304,7 +1306,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         }
         val shown = if (overlayT < 1.3f) wonFrom + ((g.score - wonFrom) * easeOutCubic(overlayT / 1.3f)).toInt() else g.score
         text(c, fmt(shown), r.centerX(), r.top + 196f * d, 36f * d, 0xFFFFFFFF.toInt())
-        text(c, "Ziel erreicht! ${g.movesLeft} Züge übrig", r.centerX(), r.top + 222f * d, 15f * d, 0xFFFFE9A8.toInt(), outline = false)
+        text(c, if (g.config.unlimited) "Ziel erreicht! Ganz ohne Zugbegrenzung" else "Ziel erreicht! ${g.movesLeft} Züge übrig", r.centerX(), r.top + 222f * d, 15f * d, 0xFFFFE9A8.toInt(), outline = false)
         val bw = r.width() - 60f * d
         val bh = 52f * d
         var y = r.top + 246f * d

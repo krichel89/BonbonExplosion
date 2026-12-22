@@ -4,8 +4,13 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-const val ROWS = 8
-const val COLS = 8
+/** Feldgröße des laufenden Spiels: normal 8×8, im Entspannungs-Level größer. Setzt [Game] beim Start. */
+var ROWS = 8
+var COLS = 8
+const val BASE_ROWS = 8
+const val BASE_COLS = 8
+const val FREE_ROWS = 10
+const val FREE_COLS = 9
 
 /**
  * Ein Level. Jedes Level hat ein Thema aus diesen Bausteinen:
@@ -22,7 +27,11 @@ class LevelConfig(
     val blocks: Int = 0,
     val blockHp: Int = 1,
     val shape: Int = 0,
-    val top: IntArray = IntArray(COLS)
+    val top: IntArray = IntArray(COLS),
+    val rows: Int = BASE_ROWS,
+    val cols: Int = BASE_COLS,
+    /** Entspannungs-Level: keine Zugbegrenzung, größeres Feld. */
+    val unlimited: Boolean = false
 ) {
     val iceTotal: Int get() = ice.sumOf { it.sum() }
     val hasIce: Boolean get() = iceTotal > 0
@@ -52,11 +61,14 @@ class LevelConfig(
         /** Zusatzzüge gegenüber der Bot-Kalibrierung: das Spiel soll insgesamt leichter sein. */
         private const val EASE_MOVES = 3
 
+        /** Jedes 10. Level ist ein Entspannungs-Level ohne Zugbegrenzung. */
+        fun isFree(l: Int): Boolean = l >= 10 && l % 10 == 0
+
         private val INTRO = arrayOf("S", "I", "B", "S", "IC", "B", "I", "SC", "IB", "BC", "ICB", "SB")
         private val CYCLE = arrayOf("IC", "B", "SC", "IB", "SC", "ICB", "I", "BC", "SB", "ICB")
 
         /** Thema des Levels als Buchstaben (S, I, C, B, O). */
-        fun theme(l: Int): String = if (l <= INTRO.size) INTRO[l - 1] else CYCLE[(l - INTRO.size - 1) % CYCLE.size]
+        fun theme(l: Int): String = if (isFree(l)) "ICB" else if (l <= INTRO.size) INTRO[l - 1] else CYCLE[(l - INTRO.size - 1) % CYCLE.size]
 
         fun isScoreLevel(l: Int): Boolean = 'S' in theme(l)
 
@@ -77,43 +89,46 @@ class LevelConfig(
             val l = level.coerceAtLeast(1)
             val th = theme(l)
             val score = 'S' in th
-            val moves = movesFor(l)
+            val free = isFree(l)
+            val rows = if (free) FREE_ROWS else BASE_ROWS
+            val cols = if (free) FREE_COLS else BASE_COLS
+            val moves = if (free) 0 else movesFor(l)
             val factor = if ('B' in th || shapeOf(l) == 3) 8 else 10   // neben Blöcken und im engen Tal bleibt weniger Zeit für Punkte
             val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 600) * 50
-            val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) else 0
-            val shape = shapeOf(l)
-            val top = SHAPES[shape].copyOf()
-            val ice = if ('I' in th) iceLayout(l) else emptyIce()
-            for (r in 0 until ROWS) for (c in 0 until COLS) if (r < top[c]) ice[r][c] = 0
-            val blocks = when (th) {
+            val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) + (if (free) 2 else 0) else 0
+            val shape = if (free) 0 else shapeOf(l)
+            val top = if (free) IntArray(cols) else SHAPES[shape].copyOf()
+            val ice = if ('I' in th) iceLayout(l, rows, cols) else emptyIce(rows, cols)
+            for (r in 0 until rows) for (c in 0 until cols) if (r < top[c]) ice[r][c] = 0
+            val blocks = if (free) min(12, 5 + l / 4) else when (th) {
                 "B" -> min(14, 5 + l / 2)
                 "BC" -> min(8, 3 + l / 3)
                 else -> if ('B' in th) min(7, 2 + l / 4) else 0
             }
             return LevelConfig(
                 l, moves, target, if (l <= 3) 5 else 6, ice, cages,
-                blocks, 1, shape, top
+                blocks, 1, shape, top, rows, cols, free
             )
         }
 
-        private fun emptyIce() = Array(ROWS) { IntArray(COLS) }
+        private fun emptyIce(rows: Int, cols: Int) = Array(rows) { IntArray(cols) }
 
         /** Eisfeld des Levels; wächst mit dem Level, ab Level 7 und 13 mit mehr Schichten in der Mitte. */
-        fun iceLayout(level: Int): Array<IntArray> {
+        fun iceLayout(level: Int, rows: Int = BASE_ROWS, cols: Int = BASE_COLS): Array<IntArray> {
             val reach = min(4, 2 + level / 4)
             val pattern = (level * 5 + level / 4) % 6
-            val ice = emptyIce()
-            for (r in 0 until ROWS) for (c in 0 until COLS) {
-                val depth = min(min(r, c), min(ROWS - 1 - r, COLS - 1 - c))
-                val dr = Math.abs(2 * r - (ROWS - 1))
-                val dc = Math.abs(2 * c - (COLS - 1))
+            val ice = emptyIce(rows, cols)
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val depth = min(min(r, c), min(rows - 1 - r, cols - 1 - c))
+                val dr = Math.abs(2 * r - (rows - 1))
+                val dc = Math.abs(2 * c - (cols - 1))
                 val on = when (pattern) {
-                    0 -> r >= ROWS - (reach + 1)                                 // Boden
+                    0 -> r >= rows - (reach + 1)                                 // Boden
                     1 -> dr + dc <= 2 * reach + 3                                // Raute
                     2 -> depth in 1..2                                                // Rahmen (nach innen versetzt)
                     3 -> depth >= 4 - reach                                      // Mitte
-                    4 -> (c % 3 != 0) && r >= ROWS - (reach + 3)                 // Streifen
-                    else -> (r + c) % 2 == 0 && r >= ROWS - (reach + 4)          // Schachbrett
+                    4 -> (c % 3 != 0) && r >= rows - (reach + 3)                 // Streifen
+                    else -> (r + c) % 2 == 0 && r >= rows - (reach + 4)          // Schachbrett
                 }
                 // Eis direkt am Spielfeldrand ist kaum zu räumen: der äußerste Rand bleibt eisfrei
                 if (on && depth >= 1) {
@@ -128,7 +143,7 @@ class LevelConfig(
         }
 
         /** Obergrenze der Eisschichten je Level. Gekürzt wird von den Ecken/Rändern her, denn dort ist Eis am schwersten zu räumen. */
-        fun iceBudget(level: Int): Int = min(40, 10 + 2 * level)
+        fun iceBudget(level: Int): Int = min(40, 10 + 2 * level) + (if (isFree(level)) 12 else 0)
 
         private fun trimToBudget(ice: Array<IntArray>, level: Int) {
             var total = ice.sumOf { it.sum() }
@@ -136,9 +151,9 @@ class LevelConfig(
             if (total <= budget) return
             val rnd = Random(level * 31L + 7)
             val cells = ArrayList<Pos>()
-            for (r in 0 until ROWS) for (c in 0 until COLS) if (ice[r][c] > 0) cells.add(Pos(r, c))
+            for (r in ice.indices) for (c in ice[0].indices) if (ice[r][c] > 0) cells.add(Pos(r, c))
             cells.shuffle(rnd)
-            cells.sortByDescending { Math.abs(2 * it.r - (ROWS - 1)) + Math.abs(2 * it.c - (COLS - 1)) }
+            cells.sortByDescending { Math.abs(2 * it.r - (ice.size - 1)) + Math.abs(2 * it.c - (ice[0].size - 1)) }
             for (p in cells) {
                 if (total <= budget) break
                 total -= ice[p.r][p.c]
@@ -167,6 +182,7 @@ class StepResult(
     val obstacleHits: List<Pos> = emptyList()  // Blöcke, die getroffen, aber noch nicht weg sind
 )
 
+const val UNLIMITED_MOVES = 99
 const val JOKER_SHUFFLE = 0
 const val JOKER_HAMMER = 1
 const val JOKER_BOOM = 2
@@ -178,13 +194,13 @@ private class Combo(val cells: Set<Pos>, val noTrigger: Set<Pos>, val effects: L
 class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     constructor(level: Int, seed: Long = System.nanoTime()) : this(level, seed, false)
 
-    val config: LevelConfig = LevelConfig.of(level)
+    val config: LevelConfig = LevelConfig.of(level).also { ROWS = it.rows; COLS = it.cols }
     val rng: Random = Random(seed)
     val board = Board(ROWS, COLS, config.colors, rng)
 
     var score = 0
         private set
-    var movesLeft = config.moves
+    var movesLeft = if (config.unlimited) UNLIMITED_MOVES else config.moves
         internal set
     var cascade = 0
         private set
@@ -242,6 +258,9 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
 
     val target: Int get() = config.target
 
+    /** Übrige Züge für Zugbonus und Finale; im Entspannungs-Level pauschal 5. */
+    val spareMoves: Int get() = if (config.unlimited) 5 else movesLeft
+
     /** Alle Ziele des Levels erreicht (Punkte und Eis)? Dann ist das Level geschafft. */
     val goalsMet: Boolean get() = score >= config.target && board.iceLeft() == 0 && board.obstacleCount() == 0
     val targetReached: Boolean get() = goalsMet
@@ -249,6 +268,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     /** Sterne nach übrig gebliebenen Zügen: 1 = geschafft, 2 = ≥15 %, 3 = ≥40 % der Züge übrig. */
     fun stars(): Int {
         if (!goalsMet) return 0
+        if (config.unlimited) return 3
         val ratio = movesLeft.toFloat() / config.moves
         return when {
             ratio >= 0.4f -> 3
@@ -278,7 +298,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
             board.swap(a, b)
             return SwapResult.NO_MATCH
         }
-        movesLeft--
+        if (!config.unlimited) movesLeft--
         cascade = 0
         lastSwap = a to b
         return SwapResult.OK

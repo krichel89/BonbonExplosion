@@ -51,13 +51,13 @@ class GameTest {
         assertTrue(LevelConfig.of(19).iceTotal > LevelConfig.of(3).iceTotal)
         for (l in 1..80) {
             val c = LevelConfig.of(l)
-            assertTrue(c.moves in 22..48)
+            assertTrue(if (c.unlimited) c.moves == 0 else c.moves in 22..48)
             assertTrue(c.iceTotal <= LevelConfig.iceBudget(l))
             // Eis nie am äußersten Rand, Ziel immer vorhanden (Punkte oder Eis)
-            for (r in 0 until ROWS) for (col in 0 until COLS)
-                if (r == 0 || col == 0 || r == ROWS - 1 || col == COLS - 1) assertEquals(0, c.ice[r][col])
+            for (r in 0 until c.rows) for (col in 0 until c.cols)
+                if (r == 0 || col == 0 || r == c.rows - 1 || col == c.cols - 1) assertEquals(0, c.ice[r][col])
             assertTrue(c.target > 0 || c.hasTasks)
-            for (r in 0 until ROWS) for (col in 0 until COLS) if (r < c.top[col]) assertEquals(0, c.ice[r][col])
+            for (r in 0 until c.rows) for (col in 0 until c.cols) if (r < c.top[col]) assertEquals(0, c.ice[r][col])
             assertTrue(c.top.all { it <= 3 })
         }
         // ab Level 7 gibt es zweilagiges, ab Level 13 dreilagiges Eis
@@ -387,7 +387,7 @@ class GameTest {
         val g = Game(level, seed)
         val rnd = Random(seed)
         var guard = 0
-        while (!g.goalsMet && g.movesLeft > 0 && guard++ < 200) {
+        while (!g.goalsMet && g.movesLeft > 0 && guard++ < 400) {
             val moves = g.board.allMoves()
             if (moves.isEmpty()) { g.board.shuffle(); continue }
             var best = moves[0]
@@ -418,7 +418,7 @@ class GameTest {
 
     @Test
     fun levelsAreWinnableForAGreedyPlayer() {
-        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 11, 14, 15, 19, 25)) {
+        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 10, 11, 14, 15, 19, 20, 25)) {
             var wins = 0
             for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
             assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)
@@ -471,7 +471,7 @@ class GameTest {
                 val pos = g.board.posOf(cr.candy.id) ?: continue
                 if (!g.triggerAt(pos)) continue
                 var guard = 0
-                while (g.resolveStep() != null) { g.applyGravity(); assertTrue(guard++ < 200) }
+                while (g.resolveStep() != null) { g.applyGravity(); assertTrue(guard++ < 400) }
             }
             assertTrue(g.score > before)
             assertFalse(g.board.hasRuns())
@@ -565,5 +565,26 @@ class GameTest {
         assertEquals(0, g.jokers[JOKER_BOOM])
         assertFalse(g.useJoker(JOKER_BOOM, Pos(2, 2)))
         g.useShuffle(); assertFalse(g.useShuffle())
+    }
+
+    @Test fun freeLevelHasNoMoveLimitAndBiggerField() {
+        val c = LevelConfig.of(10)
+        assertTrue(c.unlimited && c.rows == 10 && c.cols == 9)
+        assertTrue(c.hasIce && c.blocks > 0 && c.target == 0)
+        assertFalse(LevelConfig.of(11).unlimited)
+        val g = Game(10, 5L)
+        assertEquals(10, ROWS); assertEquals(9, COLS)
+        for (r in 0 until ROWS) for (col in 0 until COLS) assertNotNull(g.board.grid[r][col])
+        var swaps = 0
+        for (i in 0 until 150) {
+            val m = g.board.allMoves().firstOrNull() ?: break
+            if (g.trySwap(m.first, m.second) != SwapResult.OK) continue
+            swaps++
+            while (g.resolveStep() != null) g.applyGravity()
+            if (g.endTurn() == Outcome.WON) break
+        }
+        assertTrue(swaps > 20)
+        assertEquals(UNLIMITED_MOVES, g.movesLeft)
+        Game(1, 1L); assertEquals(8, ROWS); assertEquals(8, COLS)
     }
 }
