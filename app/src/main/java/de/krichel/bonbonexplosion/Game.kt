@@ -9,6 +9,7 @@ var ROWS = 8
 var COLS = 8
 /** Nummer des Freien Spiels (keine Zugbegrenzung, größeres Feld) – kein Level der Reihe. */
 const val FREE_LEVEL = 0
+const val BIG_SIZE = 9
 const val BASE_ROWS = 8
 const val BASE_COLS = 8
 const val FREE_ROWS = 10
@@ -65,6 +66,9 @@ class LevelConfig(
 
         fun isFree(l: Int): Boolean = l == FREE_LEVEL
 
+        /** Jedes 5. Level (ab 5) hat ein größeres Feld (9×9) und etwas mehr Züge. */
+        fun isBig(l: Int): Boolean = l >= 5 && l % 5 == 0
+
         private val INTRO = arrayOf("S", "I", "B", "S", "IC", "B", "I", "SC", "IB", "BC", "ICB", "SB")
         private val CYCLE = arrayOf("IC", "B", "SC", "IB", "SC", "ICB", "I", "BC", "SB", "ICB")
 
@@ -91,17 +95,18 @@ class LevelConfig(
             val l = if (free) 20 else level.coerceAtLeast(1)   // das Freie Spiel nimmt die Zutaten von Level 20
             val th = if (free) "ICB" else theme(l)
             val score = 'S' in th
-            val rows = if (free) FREE_ROWS else BASE_ROWS
-            val cols = if (free) FREE_COLS else BASE_COLS
-            val moves = if (free) 0 else movesFor(l)
+            val big = !free && isBig(l)
+            val rows = if (free) FREE_ROWS else if (big) BIG_SIZE else BASE_ROWS
+            val cols = if (free) FREE_COLS else if (big) BIG_SIZE else BASE_COLS
+            val moves = if (free) 0 else movesFor(l) + (if (big) 4 else 0)
             val factor = if ('B' in th || shapeOf(l) == 3) 8 else 10   // neben Blöcken und im engen Tal bleibt weniger Zeit für Punkte
             val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 600) * 50
-            val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) + (if (free) 2 else 0) else 0
-            val shape = if (free) 0 else shapeOf(l)
-            val top = if (free) IntArray(cols) else SHAPES[shape].copyOf()
+            val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) + (if (free) 2 else if (big) 1 else 0) else 0
+            val shape = if (free || big) 0 else shapeOf(l)
+            val top = if (free || big) IntArray(cols) else SHAPES[shape].copyOf()
             val ice = if ('I' in th) iceLayout(l, rows, cols) else emptyIce(rows, cols)
             for (r in 0 until rows) for (c in 0 until cols) if (r < top[c]) ice[r][c] = 0
-            val blocks = if (free) min(12, 5 + l / 4) else when (th) {
+            val blocks = (if (big) 2 else 0) + if (free) min(12, 5 + l / 4) else when (th) {
                 "B" -> min(14, 5 + l / 2)
                 "BC" -> min(8, 3 + l / 3)
                 else -> if ('B' in th) min(7, 2 + l / 4) else 0

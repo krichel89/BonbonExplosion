@@ -66,3 +66,8 @@ Unter dem Feld: **Mischen** (2×), **Hammer** (2×, zerschlägt ein Feld) und **
 ## Freies Spiel
 
 Im Menü unter „Spielen“ gibt es das **Freie Spiel**: keine Zugbegrenzung, größeres Feld (9×10), Ziel ist, Eis, Käfige und Blöcke zu räumen. Die Zugzahl zeigt „∞“, es gibt keine Sterne-Wertung und es zählt nicht für die Level-Reihe. „Neues Spiel“ startet ein frisches Feld; das Finale läuft mit pauschal 5 Bonus-Zügen.
+
+## Größere Felder und Feuerwerk
+
+- Jedes 5. Level (5, 10, 15 …) hat ein größeres Feld (9×9), etwas mehr Züge und ein paar Hindernisse mehr.
+- Statt Lob-Texten („Lecker!“, „Süß!“ …) gibt es ein Feuerwerk: ganz klein bei Streifen-Bonbon, größer bei Bombe/Fisch/Torte und bei längeren Ketten (bis zu drei Ringe mit mehr Funken).

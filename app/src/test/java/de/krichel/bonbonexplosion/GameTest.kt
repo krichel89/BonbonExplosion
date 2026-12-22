@@ -51,7 +51,7 @@ class GameTest {
         assertTrue(LevelConfig.of(19).iceTotal > LevelConfig.of(3).iceTotal)
         for (l in 1..80) {
             val c = LevelConfig.of(l)
-            assertTrue(if (c.unlimited) c.moves == 0 else c.moves in 22..48)
+            assertTrue(if (c.unlimited) c.moves == 0 else c.moves in 22..52)
             assertTrue(c.iceTotal <= LevelConfig.iceBudget(l))
             // Eis nie am äußersten Rand, Ziel immer vorhanden (Punkte oder Eis)
             for (r in 0 until c.rows) for (col in 0 until c.cols)
@@ -418,7 +418,7 @@ class GameTest {
 
     @Test
     fun levelsAreWinnableForAGreedyPlayer() {
-        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 11, 14, 15, 19, 25, FREE_LEVEL)) {
+        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 10, 11, 14, 15, 19, 20, 25, 30, 35, 40, FREE_LEVEL)) {
             var wins = 0
             for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
             assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)

@@ -483,13 +483,13 @@ class GameView(context: Context, private val store: Store, private val versionNa
             v.pop = -0.14f
             vis[cr.candy.id] = v
             later(140) { burst(cx(cr.pos.c.toFloat()), cy(cr.pos.r.toFloat()), cr.candy.color, 16, true) }
-            when (cr.candy.kind) {
-                Kind.CAKE -> showBanner("Torte!")
-                Kind.BOMB -> showBanner("Bonbon-Bombe!")
-                Kind.FISH -> showBanner("Fisch-Bonbon!")
-                Kind.STRIPE_H, Kind.STRIPE_V -> if (res.cascade < 2) showBanner("Streifen-Bonbon!")
-                else -> {}
+            val fw = when (cr.candy.kind) {
+                Kind.CAKE -> 4
+                Kind.BOMB, Kind.FISH -> 3
+                Kind.STRIPE_H, Kind.STRIPE_V -> 1
+                else -> 0
             }
+            if (fw > 0) later(200) { firework(cx(cr.pos.c.toFloat()), cy(cr.pos.r.toFloat()), fw) }
         }
         val g = game
         for (pos in res.iceHits) {
@@ -539,18 +539,45 @@ class GameView(context: Context, private val store: Store, private val versionNa
             }
         }
         if (n > 0) popups.add(Popup("+${res.points}", cx(sx / n), cy(sy / n), (18f + min(res.cascade, 5) * 4f) * d))
-        if (res.cascade >= 2) {
-            showBanner(
-                when (res.cascade) {
-                    2 -> "Lecker!"
-                    3 -> "Süß!"
-                    4 -> "Köstlich!"
-                    5 -> "Zuckersüß!"
-                    else -> "BONBON-EXPLOSION!"
-                }
-            )
+        if (res.cascade >= 2 && n > 0) {
+            // statt Lob-Texten: ein Feuerwerk, das mit der Kette wächst
+            val fx0 = cx(sx / n); val fy0 = cy(sy / n)
+            val size = res.cascade
+            later(120) { firework(fx0, fy0, size) }
         }
         if (res.cascade == 1 && res.effects.isEmpty()) haptic(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Feuerwerk: size 1 = ganz klein, wächst bis 6 (mehr Ringe, mehr Funken, größere Reichweite). */
+    private fun firework(x: Float, y: Float, size: Int) {
+        val s = size.coerceIn(1, 6)
+        val rings = if (s <= 2) 1 else if (s <= 4) 2 else 3
+        val cols = Sprites.BASE
+        for (i in 0 until rings) {
+            later(i * 150) {
+                val ox = if (i == 0) 0f else (vr.nextFloat() - 0.5f) * cell * 1.6f
+                val oy = if (i == 0) 0f else (vr.nextFloat() - 0.5f) * cell * 1.2f
+                val c1 = cols[vr.nextInt(cols.size)]
+                val c2 = cols[vr.nextInt(cols.size)]
+                val n = 8 + 5 * s
+                val speed = (70f + 22f * s) * d
+                for (k in 0 until n) {
+                    val a = 6.2832f * k / n + vr.nextFloat() * 0.2f
+                    val sp = speed * (0.85f + vr.nextFloat() * 0.3f)
+                    particles.add(
+                        Particle(
+                            x + ox, y + oy, cos(a) * sp, sin(a) * sp,
+                            0.5f + 0.06f * s + vr.nextFloat() * 0.3f,
+                            if (k % 2 == 0) c1 else c2,
+                            (2f + 0.5f * s + vr.nextFloat() * 1.5f) * d,
+                            true
+                        )
+                    )
+                }
+                particles.add(Particle(x + ox, y + oy, 0f, 0f, 0.18f, 0xFFFFFFFF.toInt(), (6f + 2f * s) * d, true))
+            }
+        }
+        if (s >= 5) { flash = max(flash, 0.2f); haptic(HapticFeedbackConstants.LONG_PRESS) }
     }
 
     private fun showBanner(text: String) { banner = text; bannerT = 0f }
