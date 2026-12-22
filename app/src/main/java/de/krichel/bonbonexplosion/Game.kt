@@ -5,15 +5,15 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /** Feldgröße des laufenden Spiels: normal 9×9, in jedem 5. Level und im Freien Spiel 9×10. Setzt [Game] beim Start. */
-var ROWS = 9
+var ROWS = 11
 var COLS = 9
 /** Nummer des Freien Spiels (keine Zugbegrenzung, größeres Feld) – kein Level der Reihe. */
 const val FREE_LEVEL = 0
-const val BIG_ROWS = 10
+const val BIG_ROWS = 12
 const val BIG_COLS = 9
-const val BASE_ROWS = 9
+const val BASE_ROWS = 11
 const val BASE_COLS = 9
-const val FREE_ROWS = 10
+const val FREE_ROWS = 12
 const val FREE_COLS = 9
 
 /**
@@ -58,8 +58,8 @@ class LevelConfig(
 
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 23, 22, 24, 44, 22, 30, 22, 38, 22, 32, 22, 34, 40, 22, 26, 37, 24,
-            22, 45, 22, 30, 34, 34, 22, 26, 44, 24, 30, 45, 30, 32, 34, 45, 24, 27, 45, 24
+            0, 22, 22, 22, 22, 22, 22, 37, 22, 38, 22, 32, 22, 22, 22, 33, 39, 22, 26, 38, 23,
+            22, 35, 22, 27, 30, 39, 22, 26, 45, 23, 24, 37, 22, 29, 38, 39, 22, 24, 39, 23
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */

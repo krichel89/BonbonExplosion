@@ -363,7 +363,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
         finaleOn = true
         ended = true
         turnActive = true
-        showBanner("Finale!")
         haptic(HapticFeedbackConstants.LONG_PRESS)
         val drops = g.dropJokers(min(8, max(3, g.spareMoves)))
         finaleQueue.clear()
@@ -1022,7 +1021,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             val t = boardY + r * cell
             val ins = 1.5f * d
             p.style = Paint.Style.FILL
-            p.color = if (layers == 1) 0x309AD7FF else 0x559AD7FF
+            p.color = if (layers == 1) 0x309AD7FF else 0x99CDEBFF.toInt()
             rect.set(l + ins, t + ins, l + cell - ins, t + cell - ins)
             c.drawRoundRect(rect, 8f * d, 8f * d, p)
             // Glanzfläche oben links
@@ -1036,14 +1035,33 @@ class GameView(context: Context, private val store: Store, private val versionNa
             // Rahmen je Schicht
             p.style = Paint.Style.STROKE
             p.strokeJoin = Paint.Join.ROUND
-            for (k in 0 until layers) {
-                p.strokeWidth = 1.6f * d
-                p.color = if (k == 0) 0xB0FFFFFF.toInt() else 0x90D6F1FF.toInt()
-                val o = ins + k * 3.6f * d
-                rect.set(l + o, t + o, l + cell - o, t + cell - o)
-                c.drawRoundRect(rect, max(2f * d, 8f * d - k * 2f * d), max(2f * d, 8f * d - k * 2f * d), p)
+            // eine Schicht: dünner Rahmen; zwei Schichten: dicker weißer Rahmen, Reif und eine "2"
+            p.strokeWidth = (if (layers == 1) 1.4f else 3.6f) * d
+            p.color = if (layers == 1) 0x90FFFFFF.toInt() else 0xFFFFFFFF.toInt()
+            rect.set(l + ins, t + ins, l + cell - ins, t + cell - ins)
+            c.drawRoundRect(rect, 8f * d, 8f * d, p)
+            if (layers >= 2) {
+                p.strokeWidth = 1.4f * d
+                p.color = 0xCCFFFFFF.toInt()
+                // Eisstern oben rechts
+                val sx = l + cell * 0.73f
+                val sy = t + cell * 0.27f
+                val a = cell * 0.15f
+                c.drawLine(sx - a, sy, sx + a, sy, p)
+                c.drawLine(sx - a * 0.5f, sy - a * 0.87f, sx + a * 0.5f, sy + a * 0.87f, p)
+                c.drawLine(sx + a * 0.5f, sy - a * 0.87f, sx - a * 0.5f, sy + a * 0.87f, p)
             }
             p.style = Paint.Style.FILL
+            if (layers >= 2) {
+                val bx = l + cell * 0.74f
+                val by = t + cell * 0.74f
+                p.color = 0xFF0D47A1.toInt()
+                c.drawCircle(bx, by, cell * 0.19f, p)
+                tp.textAlign = Paint.Align.CENTER
+                tp.textSize = cell * 0.29f
+                tp.color = 0xFFFFFFFF.toInt()
+                c.drawText(layers.toString(), bx, by + cell * 0.1f, tp)
+            }
         }
     }
 

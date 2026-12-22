@@ -65,11 +65,11 @@ Unter dem Feld: **Mischen** (2×), **Hammer** (2×, zerschlägt ein Feld) und **
 
 ## Freies Spiel
 
-Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne Finale, auf einem größeren Feld (9×10). Es zählt nur der Rekord (wird im Menü angezeigt). Bleibt man stecken, mischt das Spiel selbst neu; zusätzlich ist „Mischen“ unbegrenzt verfügbar, und im Pausemenü gibt es „Neustart“. Hammer und Bumm bleiben begrenzt.
+Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne Finale, auf einem größeren Feld (9×12). Es zählt nur der Rekord (wird im Menü angezeigt). Bleibt man stecken, mischt das Spiel selbst neu; zusätzlich ist „Mischen“ unbegrenzt verfügbar, und im Pausemenü gibt es „Neustart“. Hammer und Bumm bleiben begrenzt.
 
 ## Größere Felder und Feuerwerk
 
-- Jedes 5. Level (5, 10, 15 …) hat ein größeres Feld (9×10), etwas mehr Züge und ein paar Hindernisse mehr.
+- Jedes 5. Level (5, 10, 15 …) hat ein größeres Feld (9×12), etwas mehr Züge und ein paar Hindernisse mehr.
 - Statt Lob-Texten („Lecker!“, „Süß!“ …) gibt es ein Feuerwerk: ganz klein bei Streifen-Bonbon, größer bei Bombe/Fisch/Torte und bei längeren Ketten (bis zu drei Ringe mit mehr Funken).
 
 ## Juwelen-Look
@@ -86,4 +86,4 @@ Zugvorschläge gibt es nicht. Nur die Torte bzw. der bunte Diamant funkelt; die 
 
 ## Feldgröße
 
-Alle Level haben **9×9** Felder, jedes 5. Level **9×10**. Züge neu kalibriert.
+Alle Level haben **9×11** Felder, jedes 5. Level **9×12**. Züge neu kalibriert.

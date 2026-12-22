@@ -569,11 +569,11 @@ class GameTest {
 
     @Test fun freeGameIsEndlessWithoutGoalAndFinale() {
         val c = LevelConfig.of(FREE_LEVEL)
-        assertTrue(c.unlimited && c.rows == 10 && c.cols == 9)
+        assertTrue(c.unlimited && c.rows == 12 && c.cols == 9)
         assertTrue(!c.hasIce && c.blocks == 0 && c.cages == 0 && c.target == 0)
         assertFalse(LevelConfig.of(10).unlimited)
         val g = Game(FREE_LEVEL, 5L)
-        assertEquals(10, ROWS); assertEquals(9, COLS)
+        assertEquals(12, ROWS); assertEquals(9, COLS)
         assertFalse(g.goalsMet)
         var swaps = 0
         for (i in 0 until 300) {
@@ -612,8 +612,8 @@ class GameTest {
     }
 
     @Test fun levelsUseBiggerFields() {
-        assertEquals(9, LevelConfig.of(1).rows); assertEquals(9, LevelConfig.of(1).cols)
-        assertEquals(10, LevelConfig.of(5).rows); assertEquals(9, LevelConfig.of(5).cols)
+        assertEquals(11, LevelConfig.of(1).rows); assertEquals(9, LevelConfig.of(1).cols)
+        assertEquals(12, LevelConfig.of(5).rows); assertEquals(9, LevelConfig.of(5).cols)
     }
 
     @Test fun squareWithAttachedLineStillMakesFish() {
