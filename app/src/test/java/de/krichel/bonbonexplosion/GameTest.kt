@@ -587,7 +587,7 @@ class GameTest {
         assertTrue(swaps > 100)
         assertEquals(UNLIMITED_MOVES, g.movesLeft)
         repeat(5) { assertTrue(g.useShuffle()) }
-        Game(1, 1L); assertEquals(9, ROWS); assertEquals(9, COLS)
+        Game(1, 1L); assertEquals(11, ROWS); assertEquals(9, COLS)
     }
 
     @Test fun frozenCandyStaysPutAndCannotBeSwapped() {
