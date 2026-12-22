@@ -181,9 +181,9 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         }
         if (cut == null) cv.drawPath(shape, fill)
         if (cut != null) {
-            // heller Grund, damit die durchscheinenden Steine vor dunklem Hintergrund leuchten
+            // schwacher Grund: die Steine bleiben durchscheinend, der dunkle Hintergrund schimmert durch
             val under = Paint(Paint.ANTI_ALIAS_FLAG)
-            under.color = withAlpha(mix(gemBase(color), LIGHT[color], 0.5f), 0x90)
+            under.color = withAlpha(mix(gemBase(color), LIGHT[color], 0.3f), 0x40)
             cv.drawPath(shape, under)
             drawGem(cv, color, cut, R)
         }
