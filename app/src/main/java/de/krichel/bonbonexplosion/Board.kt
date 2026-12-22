@@ -4,11 +4,13 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /** Art eines Bonbons. Alles außer NORMAL ist ein Spezial-Bonbon. */
-enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE, FISH }
+enum class Kind { NORMAL, STRIPE_H, STRIPE_V, BOMB, CAKE, FISH, BLOCK, SAUCE }
 
 /** locked > 0: Bonbon steckt im Käfig (nicht tauschbar; ein Treffer öffnet ihn). */
 class Candy(val id: Int, var color: Int, var kind: Kind = Kind.NORMAL, var locked: Int = 0) {
-    val isSpecial: Boolean get() = kind != Kind.NORMAL
+    /** Hindernis: Block oder Soße. Fällt mit, matcht nie, ist nicht tauschbar; locked = Trefferpunkte - 1. */
+    val isObstacle: Boolean get() = kind == Kind.BLOCK || kind == Kind.SAUCE
+    val isSpecial: Boolean get() = kind != Kind.NORMAL && !isObstacle
 }
 
 data class Pos(val r: Int, val c: Int) {
@@ -37,6 +39,20 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     val grid: Array<Array<Candy?>> = Array(rows) { arrayOfNulls<Candy>(cols) }
     internal var nextId = 1
 
+    /** Erste bespielbare Zeile je Spalte; darüber ist das Feld ausgespart (Spielfeld-Form). */
+    val top: IntArray = IntArray(cols)
+    fun playable(r: Int, c: Int): Boolean = r >= top[c]
+
+    /** Anzahl Hindernisse (Blöcke + Soße). */
+    fun obstacleCount(kind: Kind? = null): Int {
+        var n = 0
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val cd = grid[r][c] ?: continue
+            if (cd.isObstacle && (kind == null || cd.kind == kind)) n++
+        }
+        return n
+    }
+
     /** Eis unter den Feldern: Anzahl der Schichten je Feld. Bleibt liegen, wenn Bonbons fallen. */
     val ice: Array<IntArray> = Array(rows) { IntArray(cols) }
     fun iceLeft(): Int = ice.sumOf { it.sum() }
@@ -47,6 +63,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
             ice[r][c] = o.ice[r][c]
         }
         nextId = o.nextId
+        for (c in 0 until cols) top[c] = o.top[c]
     }
 
     fun create(color: Int, kind: Kind = Kind.NORMAL): Candy = Candy(nextId++, color, kind)
@@ -66,6 +83,8 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     /** Füllt das ganze Feld neu, ohne dass schon Dreierreihen entstehen. */
     fun fillRandom() {
         for (r in 0 until rows) for (c in 0 until cols) {
+            if (!playable(r, c)) { grid[r][c] = null; continue }
+            if (grid[r][c]?.isObstacle == true) continue
             var color: Int
             do {
                 color = rng.nextInt(numColors)
@@ -136,7 +155,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     fun swapIsValid(a: Pos, b: Pos): Boolean {
         val ca = this[a] ?: return false
         val cb = this[b] ?: return false
-        if (ca.locked > 0 || cb.locked > 0) return false
+        if (ca.locked > 0 || cb.locked > 0 || ca.isObstacle || cb.isObstacle) return false
         if (ca.kind == Kind.CAKE || cb.kind == Kind.CAKE) return true
         if (ca.isSpecial && cb.isSpecial) return true
         swap(a, b)
@@ -184,7 +203,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
             val cd = grid[p.r][p.c] ?: continue
             if (p in noTrigger) continue
             when (cd.kind) {
-                Kind.NORMAL -> {}
+                Kind.NORMAL, Kind.BLOCK, Kind.SAUCE -> {}
                 Kind.STRIPE_H -> {
                     triggered++
                     effects.add(Effect(EffectType.BEAM_H, p, cd.color))
@@ -243,13 +262,13 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         val spawns = ArrayList<Spawn>()
         for (c in 0 until cols) {
             var write = rows - 1
-            for (r in rows - 1 downTo 0) {
+            for (r in rows - 1 downTo top[c]) {
                 val cd = grid[r][c] ?: continue
                 if (r != write) { grid[write][c] = cd; grid[r][c] = null }
                 write--
             }
             val n = write + 1
-            for (r in 0..write) {
+            for (r in top[c]..write) {
                 val cd = create(rng.nextInt(numColors))
                 grid[r][c] = cd
                 spawns.add(Spawn(cd, c, r, r - n))
@@ -264,7 +283,7 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         val candies = ArrayList<Candy>()
         for (r in 0 until rows) for (c in 0 until cols) {
             val cd = grid[r][c]
-            if (cd != null && cd.locked == 0) { cells.add(Pos(r, c)); candies.add(cd) }
+            if (cd != null && cd.locked == 0 && !cd.isObstacle) { cells.add(Pos(r, c)); candies.add(cd) }
         }
         repeat(200) {
             candies.shuffle(rng)

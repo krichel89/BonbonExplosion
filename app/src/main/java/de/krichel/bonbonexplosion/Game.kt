@@ -1,5 +1,6 @@
 package de.krichel.bonbonexplosion
 
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
@@ -7,10 +8,9 @@ const val ROWS = 8
 const val COLS = 8
 
 /**
- * Ein Level. Drei Arten:
- *  - Punkte-Level (Level 1 und jedes 4.): Zielpunkte erreichen
- *  - Eis-Level (alle anderen): alles Eis unter den Bonbons wegräumen
- * Ab Level 5 stecken zusätzlich Bonbons in Käfigen; ab Level 7 gibt es Eis mit 2, ab Level 13 mit 3 Schichten.
+ * Ein Level. Jedes Level hat ein Thema aus diesen Bausteinen:
+ *  S = Punkte-Ziel, I = Eis, C = Käfig-Bonbons, B = Blöcke (daneben räumen), O = Soße (breitet sich aus).
+ * Dazu kommt eine Spielfeld-Form (Spalten verschieden hoch).
  */
 class LevelConfig(
     val level: Int,
@@ -18,32 +18,84 @@ class LevelConfig(
     val target: Int,
     val colors: Int,
     val ice: Array<IntArray>,
-    val cages: Int
+    val cages: Int,
+    val blocks: Int = 0,
+    val blockHp: Int = 1,
+    val sauce: Int = 0,
+    val sauceCap: Int = 0,
+    val shape: Int = 0,
+    val top: IntArray = IntArray(COLS)
 ) {
     val iceTotal: Int get() = ice.sumOf { it.sum() }
     val hasIce: Boolean get() = iceTotal > 0
+    val hasObstacles: Boolean get() = blocks + sauce > 0
+    /** Ziele außer Punkten (Eis, Blöcke, Soße) vorhanden? */
+    val hasTasks: Boolean get() = hasIce || hasObstacles
+
+    /** Kurzbeschreibung des Ziels, z. B. "Eis + Blöcke". */
+    fun goalText(): String {
+        val parts = ArrayList<String>()
+        if (hasIce) parts.add("Eis")
+        if (blocks > 0) parts.add("Blöcke")
+        if (sauce > 0) parts.add("Soße")
+        if (target > 0) parts.add("Ziel ${"%,d".format(target).replace(',', '.')}")
+        return parts.joinToString(" + ")
+    }
 
     companion object {
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 22, 27, 31, 32, 33, 32, 34, 32, 33, 33, 35, 35, 36, 35, 36, 36,
-            38, 38, 39, 38, 37, 36, 35, 36, 37, 38, 38
+            0, 22, 22, 22, 25, 26, 22, 27, 27, 29, 22, 29, 28, 40, 24, 22, 36, 36, 30, 27, 39,
+            34, 39, 35, 39, 22, 37, 33, 33, 38, 44, 45, 44, 36, 43, 22, 32, 42, 35, 28, 43
         )
 
-        fun movesFor(l: Int): Int = if (l < MOVES.size) MOVES[l] else min(40, MOVES[MOVES.size - 1] + (l - MOVES.size + 1) / 3)
+        /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
+        fun movesFor(l: Int): Int = if (l < MOVES.size) MOVES[l] else MOVES[MOVES.size - 10 + (l - MOVES.size) % 10]
 
-        fun isScoreLevel(l: Int): Boolean = l == 1 || l % 4 == 0
+        private val INTRO = arrayOf("S", "I", "B", "S", "IC", "O", "I", "SC", "IB", "OC", "ICB", "SB")
+        private val CYCLE = arrayOf("IC", "B", "O", "IB", "SC", "OI", "I", "BC", "SO", "ICB")
+
+        /** Thema des Levels als Buchstaben (S, I, C, B, O). */
+        fun theme(l: Int): String = if (l <= INTRO.size) INTRO[l - 1] else CYCLE[(l - INTRO.size - 1) % CYCLE.size]
+
+        fun isScoreLevel(l: Int): Boolean = 'S' in theme(l)
+
+        private val SHAPES = arrayOf(
+            intArrayOf(0, 0, 0, 0, 0, 0, 0, 0),   // volles Feld
+            intArrayOf(3, 2, 1, 0, 0, 1, 2, 3),   // Pyramide
+            intArrayOf(0, 2, 0, 2, 2, 0, 2, 0),   // Burg
+            intArrayOf(0, 1, 2, 3, 3, 2, 1, 0),   // Tal
+            intArrayOf(2, 1, 0, 0, 0, 0, 1, 2),   // abgerundete Ecken
+            intArrayOf(0, 0, 3, 3, 3, 3, 0, 0)    // zwei Türme
+        )
+        const val SHAPE_COUNT = 6
+
+        /** Form des Spielfelds: die ersten Level voll, danach abwechselnd. */
+        fun shapeOf(l: Int): Int = if (l <= 3) 0 else (l * 7 + l / 3) % SHAPE_COUNT
 
         fun of(level: Int): LevelConfig {
             val l = level.coerceAtLeast(1)
-            val score = isScoreLevel(l)
+            val th = theme(l)
+            val score = 'S' in th
             val moves = movesFor(l)
-            val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) / 50) * 50
-            val cages = when {
-                score -> if (l >= 8) min(6, (l - 4) / 2) else 0
-                else -> if (l >= 5) min(8, (l - 3) / 2) else 0
+            val factor = if ('O' in th || 'B' in th) 8 else 10   // neben Blöcken/Soße bleibt weniger Zeit für Punkte
+            val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 500) * 50
+            val cages = if ('C' in th) max(2, min(8, (l - 3) / 2)) else 0
+            val shape = shapeOf(l)
+            val top = SHAPES[shape].copyOf()
+            val ice = if ('I' in th) iceLayout(l) else emptyIce()
+            for (r in 0 until ROWS) for (c in 0 until COLS) if (r < top[c]) ice[r][c] = 0
+            val pureO = th == "O" || th == "OC"
+            val blocks = when (th) {
+                "B" -> min(16, 6 + l / 2)
+                "BC" -> min(10, 4 + l / 3)
+                else -> if ('B' in th) min(8, 3 + l / 4) else 0
             }
-            return LevelConfig(l, moves, target, if (l <= 3) 5 else 6, if (score) emptyIce() else iceLayout(l), cages)
+            val sauce = if ('O' in th) (if (pureO) min(8, 4 + l / 4) else min(5, 2 + l / 6)) else 0
+            return LevelConfig(
+                l, moves, target, if (l <= 3) 5 else 6, ice, cages,
+                blocks, if (l >= 15) 2 else 1, sauce, if (sauce > 0) sauce + 8 else 0, shape, top
+            )
         }
 
         private fun emptyIce() = Array(ROWS) { IntArray(COLS) }
@@ -113,8 +165,11 @@ class StepResult(
     val combo: Boolean,
     val iceHits: List<Pos> = emptyList(),      // Felder, auf denen eine Eisschicht abgetragen wurde
     val iceBroken: List<Pos> = emptyList(),    // davon: Eis jetzt ganz weg
-    val cagesBroken: List<Pos> = emptyList()   // geöffnete Käfige
+    val cagesBroken: List<Pos> = emptyList(),  // geöffnete Käfige
+    val obstacleHits: List<Pos> = emptyList()  // Blöcke/Soße, die getroffen, aber noch nicht weg sind
 )
+
+private val NEIGHBOURS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
 private class Combo(val cells: Set<Pos>, val noTrigger: Set<Pos>, val effects: List<Effect>)
 
@@ -135,13 +190,22 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         private set
 
     private var forced: Combo? = null
+    private var sauceHit = false
+    /** Feld, auf das sich die Soße zuletzt ausgebreitet hat (von der Ansicht mit [takeSpread] abzuholen). */
+    private var spreadPos: Pos? = null
+
+    fun takeSpread(): Pos? = spreadPos.also { spreadPos = null }
 
     init {
         if (!empty) {
+            for (c in 0 until COLS) board.top[c] = config.top[c]
             for (r in 0 until ROWS) for (c in 0 until COLS) board.ice[r][c] = config.ice[r][c]
             do {
+                for (r in 0 until ROWS) for (c in 0 until COLS) board.grid[r][c] = null
                 board.fillRandom()
                 placeCages()
+                placeObstacles(Kind.BLOCK, config.blocks, config.blockHp - 1)
+                placeObstacles(Kind.SAUCE, config.sauce, 0)
             } while (!board.hasMove())
         }
     }
@@ -155,6 +219,19 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         }
     }
 
+    private fun placeObstacles(kind: Kind, count: Int, extraHp: Int) {
+        var left = count
+        var guard = 0
+        while (left > 0 && guard++ < 800) {
+            val r = rng.nextInt(ROWS)
+            val c = rng.nextInt(COLS)
+            val cd = board.grid[r][c] ?: continue
+            if (cd.locked > 0 || cd.isObstacle) continue
+            board.grid[r][c] = board.create(-1, kind).also { it.locked = extraHp }
+            left--
+        }
+    }
+
     /** Unabhängige Kopie (für Bots/Simulationen). */
     fun copy(seed: Long): Game {
         val g = Game(level, seed, true)
@@ -164,13 +241,14 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         g.cascade = cascade
         g.lastSwap = lastSwap
         g.forced = forced
+        g.sauceHit = sauceHit
         return g
     }
 
     val target: Int get() = config.target
 
     /** Alle Ziele des Levels erreicht (Punkte und Eis)? Dann ist das Level geschafft. */
-    val goalsMet: Boolean get() = score >= config.target && board.iceLeft() == 0
+    val goalsMet: Boolean get() = score >= config.target && board.iceLeft() == 0 && board.obstacleCount() == 0
     val targetReached: Boolean get() = goalsMet
 
     /** Sterne nach übrig gebliebenen Zügen: 1 = geschafft, 2 = ≥15 %, 3 = ≥40 % der Züge übrig. */
@@ -195,7 +273,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         val cb0 = board[b]
         if (ca0 == null || cb0 == null) return SwapResult.NOT_ADJACENT
         if (movesLeft <= 0) return SwapResult.NOT_ADJACENT
-        if (ca0.locked > 0 || cb0.locked > 0) return SwapResult.LOCKED
+        if (ca0.locked > 0 || cb0.locked > 0 || ca0.isObstacle || cb0.isObstacle) return SwapResult.LOCKED
 
         board.swap(a, b)
         val combo = buildCombo(a, b)
@@ -311,9 +389,23 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         val iceBroken = ArrayList<Pos>()
         val cagesBroken = ArrayList<Pos>()
         val creationPos = creations.map { it.pos }.toSet()
+        // Hindernisse neben geräumten Bonbons werden mitgetroffen
+        val all = LinkedHashSet<Pos>(exp.cells)
+        val obstacleHits = ArrayList<Pos>()
         for (p in exp.cells) {
             val cd = board[p] ?: continue
-            if (cd.locked > 0 && p !in creationPos) {   // Käfig öffnen, Bonbon bleibt liegen
+            if (cd.isObstacle) continue
+            for ((dr, dc) in NEIGHBOURS) {
+                val q = Pos(p.r + dr, p.c + dc)
+                if (board.inside(q.r, q.c) && board[q]?.isObstacle == true) all.add(q)
+            }
+        }
+        for (p in all) {
+            val cd = board[p] ?: continue
+            if (cd.isObstacle) {
+                if (cd.kind == Kind.SAUCE) sauceHit = true
+                if (cd.locked > 0) { cd.locked--; obstacleHits.add(p); continue }
+            } else if (cd.locked > 0 && p !in creationPos) {   // Käfig öffnen, Bonbon bleibt liegen
                 cd.locked--
                 cagesBroken.add(p)
                 continue
@@ -335,7 +427,7 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
 
         val points = cleared.size * 20 * cascade + exp.triggered * 50
         score += points
-        return StepResult(cleared, created, extra + exp.effects, points, cascade, f != null, iceHits, iceBroken, cagesBroken)
+        return StepResult(cleared, created, extra + exp.effects, points, cascade, f != null, iceHits, iceBroken, cagesBroken, obstacleHits)
     }
 
     private fun planCreation(g: Group, prefer: List<Pos>): Creation? {
@@ -377,8 +469,11 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     fun endTurn(): Outcome {
         cascade = 0
         forced = null
+        val hit = sauceHit
+        sauceHit = false
         if (goalsMet) return Outcome.WON
         if (movesLeft <= 0) return Outcome.LOST
+        if (!hit) spreadSauce()
         if (!board.hasMove()) {
             board.shuffle()
             return Outcome.SHUFFLED
@@ -417,6 +512,24 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
 
     /** Zusatzpunkte (Finale). */
     fun addBonus(points: Int) { score += points }
+
+    /** Wurde in einem Zug keine Soße getroffen, breitet sie sich auf ein Nachbar-Bonbon aus (bis zur Obergrenze). */
+    private fun spreadSauce() {
+        val sauces = ArrayList<Pos>()
+        for (r in 0 until ROWS) for (c in 0 until COLS) if (board.grid[r][c]?.kind == Kind.SAUCE) sauces.add(Pos(r, c))
+        if (sauces.isEmpty() || sauces.size >= config.sauceCap) return
+        sauces.shuffle(rng)
+        for (sp in sauces) {
+            val targets = NEIGHBOURS.map { Pos(sp.r + it.first, sp.c + it.second) }.filter {
+                board.inside(it.r, it.c) && board[it]?.let { cd -> cd.kind == Kind.NORMAL && cd.locked == 0 } == true
+            }
+            if (targets.isEmpty()) continue
+            val t = targets[rng.nextInt(targets.size)]
+            board[t] = board.create(-1, Kind.SAUCE)
+            spreadPos = t
+            return
+        }
+    }
 
     /** Ein möglicher Zug als Tipp. */
     fun findHint(): Pair<Pos, Pos>? {

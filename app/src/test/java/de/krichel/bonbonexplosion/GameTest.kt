@@ -35,7 +35,7 @@ class GameTest {
             val g = Game(1 + seed % 12, seed.toLong())
             assertFalse(g.board.hasRuns())
             assertTrue(g.board.hasMove())
-            for (r in 0 until ROWS) for (c in 0 until COLS) assertNotNull(g.board.grid[r][c])
+            for (r in 0 until ROWS) for (c in 0 until COLS) if (g.board.playable(r, c)) assertNotNull(g.board.grid[r][c])
         }
     }
 
@@ -51,17 +51,18 @@ class GameTest {
         assertTrue(LevelConfig.of(19).iceTotal > LevelConfig.of(3).iceTotal)
         for (l in 1..80) {
             val c = LevelConfig.of(l)
-            assertTrue(c.moves in 20..40)
+            assertTrue(c.moves in 22..45)
             assertTrue(c.iceTotal <= LevelConfig.iceBudget(l))
             // Eis nie am äußersten Rand, Ziel immer vorhanden (Punkte oder Eis)
             for (r in 0 until ROWS) for (col in 0 until COLS)
                 if (r == 0 || col == 0 || r == ROWS - 1 || col == COLS - 1) assertEquals(0, c.ice[r][col])
-            assertTrue(c.target > 0 || c.hasIce)
-            assertEquals(LevelConfig.isScoreLevel(l), !c.hasIce)
+            assertTrue(c.target > 0 || c.hasTasks)
+            for (r in 0 until ROWS) for (col in 0 until COLS) if (r < c.top[col]) assertEquals(0, c.ice[r][col])
+            assertTrue(c.top.all { it <= 3 })
         }
         // ab Level 7 gibt es zweilagiges, ab Level 13 dreilagiges Eis
         assertTrue(LevelConfig.of(11).ice.any { row -> row.any { it >= 2 } })
-        assertTrue(LevelConfig.of(14).ice.any { row -> row.any { it >= 3 } })
+        assertTrue(LevelConfig.of(16).ice.any { row -> row.any { it >= 3 } })
     }
 
     @Test
@@ -284,7 +285,7 @@ class GameTest {
                     val step = g.resolveStep() ?: break
                     assertTrue(step.cleared.isNotEmpty())
                     g.applyGravity()
-                    for (r in 0 until ROWS) for (c in 0 until COLS) assertNotNull(g.board.grid[r][c])
+                    for (r in 0 until ROWS) for (c in 0 until COLS) if (g.board.playable(r, c)) assertNotNull(g.board.grid[r][c])
                     assertTrue(++guard < 100)
                 }
                 assertFalse(g.board.hasRuns())
@@ -395,10 +396,11 @@ class GameTest {
                 val g2 = g.copy(rnd.nextLong())
                 val ice0 = g2.board.iceLeft()
                 val s0 = g2.score
+                val ob0 = obstacleHp(g2)
                 g2.trySwap(a, b)
                 var cages = 0
                 while (true) { val st = g2.resolveStep() ?: break; cages += st.cagesBroken.size; g2.applyGravity() }
-                val v = (ice0 - g2.board.iceLeft()) * 100.0 + cages * 40.0 + (g2.score - s0) * (if (g.config.hasIce) 0.01 else 1.0) + rnd.nextDouble()
+                val v = (ice0 - g2.board.iceLeft()) * 100.0 + (ob0 - obstacleHp(g2)) * 120.0 + cages * 40.0 + (g2.score - s0) * (if (g.config.target == 0) 0.01 else 1.0) + rnd.nextDouble()
                 if (v > bestV) { bestV = v; best = a to b }
             }
             g.trySwap(best.first, best.second)
@@ -408,9 +410,15 @@ class GameTest {
         return g.goalsMet
     }
 
+    private fun obstacleHp(g: Game): Int {
+        var n = 0
+        for (r in 0 until ROWS) for (c in 0 until COLS) g.board.grid[r][c]?.let { if (it.isObstacle) n += 1 + it.locked }
+        return n
+    }
+
     @Test
     fun levelsAreWinnableForAGreedyPlayer() {
-        for (level in intArrayOf(1, 2, 5, 8, 11, 14, 19)) {
+        for (level in intArrayOf(1, 2, 3, 5, 6, 8, 11, 14, 15, 19, 25)) {
             var wins = 0
             for (seed in 0 until 8) if (greedyWins(level, 700L + seed)) wins++
             assertTrue("Level $level: nur $wins von 8 geschafft", wins >= 5)
@@ -467,6 +475,70 @@ class GameTest {
             }
             assertTrue(g.score > before)
             assertFalse(g.board.hasRuns())
+        }
+    }
+
+    @Test
+    fun blocksTakeDamageFromNeighbourMatchesAndFall() {
+        val g = Game(1, 9L)
+        val rows = emptyRows()
+        rows[4] = rows[4].replaceRange(2, 5, "333")
+        load(g, *rows)
+        g.board.grid[3][3] = g.board.create(-1, Kind.BLOCK)   // über der Dreierreihe
+        g.board.grid[5][3] = g.board.create(-1, Kind.BLOCK).also { it.locked = 1 }   // darunter, 2 Treffer
+        val st = g.resolveStep()!!
+        assertEquals(1, st.obstacleHits.size)
+        assertTrue(g.board.grid[5][3] != null && g.board.grid[5][3]!!.locked == 0)
+        assertTrue(g.board.grid[3][3] == null)   // einfacher Block ist weg
+        assertEquals(1, g.board.obstacleCount())
+    }
+
+    @Test
+    fun obstaclesAreNotSwappableAndNeverMatch() {
+        val g = Game(1, 10L)
+        load(g, *emptyRows())
+        g.board.grid[0][0] = g.board.create(-1, Kind.BLOCK)
+        g.board.grid[0][1] = g.board.create(-1, Kind.BLOCK)
+        g.board.grid[0][2] = g.board.create(-1, Kind.BLOCK)
+        assertFalse(g.board.hasRuns())
+        assertEquals(SwapResult.LOCKED, g.trySwap(Pos(0, 0), Pos(1, 0)))
+        assertFalse(g.board.swapIsValid(Pos(0, 0), Pos(1, 0)))
+    }
+
+    @Test
+    fun sauceSpreadsOnlyWhenNotHit() {
+        val g = Game(6, 11L)   // Soßen-Level
+        assertTrue(g.config.sauce > 0)
+        val before = g.board.obstacleCount(Kind.SAUCE)
+        g.endTurn()
+        assertEquals(before + 1, g.board.obstacleCount(Kind.SAUCE))
+        assertNotNull(g.takeSpread())
+        assertTrue(g.board.obstacleCount(Kind.SAUCE) <= g.config.sauceCap)
+        repeat(50) { g.endTurn() }
+        assertTrue(g.board.obstacleCount(Kind.SAUCE) <= g.config.sauceCap)
+    }
+
+    @Test
+    fun goalNeedsObstaclesGone() {
+        val g = Game(3, 12L)   // Blöcke-Level, kein Punkteziel
+        assertTrue(g.config.blocks > 0)
+        assertFalse(g.goalsMet)
+        for (r in 0 until ROWS) for (c in 0 until COLS) if (g.board.grid[r][c]?.isObstacle == true) g.board.grid[r][c] = g.board.create(0)
+        assertTrue(g.goalsMet)
+    }
+
+    @Test
+    fun shapedBoardsFillAndFallWithinPlayableArea() {
+        for (lv in 1..60) {
+            val g = Game(lv, lv.toLong())
+            for (r in 0 until ROWS) for (c in 0 until COLS) {
+                if (!g.board.playable(r, c)) assertTrue(g.board.grid[r][c] == null)
+                else assertNotNull(g.board.grid[r][c])
+            }
+            // alles räumen und neu füllen: Löcher bleiben leer
+            for (r in 0 until ROWS) for (c in 0 until COLS) g.board.grid[r][c] = null
+            g.board.applyGravity()
+            for (r in 0 until ROWS) for (c in 0 until COLS) assertEquals(g.board.playable(r, c), g.board.grid[r][c] != null)
         }
     }
 }

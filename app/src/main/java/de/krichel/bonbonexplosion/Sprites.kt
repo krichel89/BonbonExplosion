@@ -37,6 +37,97 @@ class Sprites(private val size: Int) {
     private val candies = Array(NUM_COLORS) { arrayOfNulls<Bitmap>(5) }
     val cake: Bitmap = renderCake()
     val aura: Bitmap = renderAura()
+    private val blockWeak: Bitmap by lazy { renderBlock(false) }
+    private val blockStrong: Bitmap by lazy { renderBlock(true) }
+    private val sauce: Bitmap by lazy { renderSauce() }
+
+    /** Hindernis-Sprite: Block (schwach/stark) oder Soße. */
+    fun obstacle(cd: Candy): Bitmap = when {
+        cd.kind == Kind.SAUCE -> sauce
+        cd.locked > 0 -> blockStrong
+        else -> blockWeak
+    }
+
+    private fun renderBlock(strong: Boolean): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val R = size * 0.42f
+        cv.translate(size / 2f, size / 2f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x66000000; p.maskFilter = BlurMaskFilter(R * 0.14f, BlurMaskFilter.Blur.NORMAL)
+        cv.drawRoundRect(RectF(-R * 0.9f, -R * 0.78f, R * 0.9f, R * 1.0f), R * 0.22f, R * 0.22f, p)
+        p.maskFilter = null
+        val body = RectF(-R * 0.92f, -R * 0.92f, R * 0.92f, R * 0.92f)
+        val c0 = if (strong) 0xFFB08D57.toInt() else 0xFFCFD8DC.toInt()
+        val c1 = if (strong) 0xFF7A5A2E.toInt() else 0xFF78909C.toInt()
+        val c2 = if (strong) 0xFF3E2A12.toInt() else 0xFF37474F.toInt()
+        p.shader = RadialGradient(-R * 0.35f, -R * 0.4f, R * 1.9f, intArrayOf(c0, c1, c2), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        cv.drawRoundRect(body, R * 0.22f, R * 0.22f, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = R * 0.08f
+        p.color = c2
+        cv.drawRoundRect(body, R * 0.22f, R * 0.22f, p)
+        // Ziegelfugen
+        p.strokeWidth = R * 0.06f
+        p.color = (c2 and 0x00FFFFFF) or 0x99000000.toInt()
+        cv.drawLine(-R * 0.9f, 0f, R * 0.9f, 0f, p)
+        cv.drawLine(-R * 0.25f, -R * 0.9f, -R * 0.25f, 0f, p)
+        cv.drawLine(R * 0.3f, 0f, R * 0.3f, R * 0.9f, p)
+        if (strong) {
+            // goldener Rahmen und Nieten
+            p.strokeWidth = R * 0.1f
+            p.color = 0xFFFFD54F.toInt()
+            cv.drawRoundRect(RectF(-R * 0.8f, -R * 0.8f, R * 0.8f, R * 0.8f), R * 0.16f, R * 0.16f, p)
+            p.style = Paint.Style.FILL
+            for (sx in floatArrayOf(-0.62f, 0.62f)) for (sy in floatArrayOf(-0.62f, 0.62f)) cv.drawCircle(sx * R, sy * R, R * 0.07f, p)
+        } else {
+            // Riss
+            p.strokeWidth = R * 0.07f
+            p.color = 0xCC263238.toInt()
+            p.strokeCap = Paint.Cap.ROUND
+            val crack = Path()
+            crack.moveTo(R * 0.1f, -R * 0.88f); crack.lineTo(-R * 0.05f, -R * 0.5f); crack.lineTo(R * 0.15f, -R * 0.3f); crack.lineTo(R * 0.0f, R * 0.0f)
+            cv.drawPath(crack, p)
+        }
+        p.style = Paint.Style.FILL
+        p.color = 0x55FFFFFF
+        cv.drawRoundRect(RectF(-R * 0.8f, -R * 0.8f, R * 0.1f, -R * 0.62f), R * 0.1f, R * 0.1f, p)
+        return bmp
+    }
+
+    private fun renderSauce(): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val R = size * 0.42f
+        cv.translate(size / 2f, size / 2f)
+        val blob = Path()
+        blob.moveTo(-0.85f * R, 0.1f * R)
+        blob.cubicTo(-1.0f * R, -0.55f * R, -0.45f * R, -0.95f * R, 0.05f * R, -0.85f * R)
+        blob.cubicTo(0.7f * R, -0.95f * R, 1.05f * R, -0.4f * R, 0.9f * R, 0.15f * R)
+        blob.cubicTo(1.0f * R, 0.55f * R, 0.55f * R, 0.75f * R, 0.45f * R, 0.8f * R)
+        blob.cubicTo(0.4f * R, 1.05f * R, 0.2f * R, 1.1f * R, 0.15f * R, 0.8f * R)   // Tropfen
+        blob.cubicTo(-0.1f * R, 0.95f * R, -0.5f * R, 0.9f * R, -0.55f * R, 0.65f * R)
+        blob.cubicTo(-0.95f * R, 0.6f * R, -0.8f * R, 0.3f * R, -0.85f * R, 0.1f * R)
+        blob.close()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x66000000; p.maskFilter = BlurMaskFilter(R * 0.14f, BlurMaskFilter.Blur.NORMAL)
+        cv.save(); cv.translate(0f, R * 0.12f); cv.drawPath(blob, p); cv.restore()
+        p.maskFilter = null
+        p.shader = RadialGradient(-R * 0.3f, -R * 0.4f, R * 1.7f, intArrayOf(0xFFB9784A.toInt(), 0xFF6D4228.toInt(), 0xFF2F1B10.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        cv.drawPath(blob, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = R * 0.06f
+        p.color = 0xFF241309.toInt()
+        cv.drawPath(blob, p)
+        p.style = Paint.Style.FILL
+        p.color = 0x88FFFFFF.toInt()
+        cv.drawOval(RectF(-R * 0.62f, -R * 0.62f, -R * 0.12f, -R * 0.3f), p)
+        p.color = 0x55FFFFFF
+        cv.drawCircle(R * 0.35f, -R * 0.45f, R * 0.07f, p)
+        return bmp
+    }
 
     fun get(color: Int, kind: Kind): Bitmap {
         if (kind == Kind.CAKE || color < 0) return cake

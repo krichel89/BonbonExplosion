@@ -210,8 +210,10 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 level == 5 -> "Neu: Käfig-Bonbons!"
                 level == 7 -> "Neu: Dickes Eis!"
                 level == 13 -> "Neu: Eis in 3 Lagen!"
-                g.config.hasIce -> "Level $level: Eis zerschlagen!"
-                else -> "Level $level: ${fmt(g.target)} Punkte!"
+                level == 3 -> "Neu: Blöcke! Räume daneben ab."
+                level == 4 -> "Neu: Spielfelder mit Form!"
+                level == 6 -> "Neu: Soße! Sie breitet sich aus."
+                else -> "Level $level: ${g.config.goalText()}"
             }
         )
     }
@@ -266,6 +268,13 @@ class GameView(context: Context, private val store: Store, private val versionNa
         syncVisuals(false)
         val out = g.endTurn()
         if (finaleOn) { nextFinale(); return }
+        val spread = g.takeSpread()
+        if (spread != null) {
+            showBanner("Die Soße breitet sich aus!")
+            burstRaw(cx(spread.c.toFloat()), cy(spread.r.toFloat()), 0xFF6D4228.toInt(), 0xFFB9784A.toInt(), 12, false)
+            haptic(HapticFeedbackConstants.CLOCK_TICK)
+            syncVisuals(true)
+        }
         when (out) {
             Outcome.WON -> startFinale()
             Outcome.LOST -> finishLevel(false)
@@ -427,6 +436,14 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (res.iceBroken.isNotEmpty()) {
             shake = max(shake, 5f * d)
             haptic(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        for (pos in res.obstacleHits) {
+            burstRaw(cx(pos.c.toFloat()), cy(pos.r.toFloat()), 0xFFB08D57.toInt(), 0xFFFFE082.toInt(), 8, false)
+            g?.board?.get(pos)?.let { cd -> vis[cd.id]?.squash = 0.9f }
+        }
+        for (cc in res.cleared) {
+            if (cc.candy.kind == Kind.BLOCK) burstRaw(cx(cc.pos.c.toFloat()), cy(cc.pos.r.toFloat()), 0xFF90A4AE.toInt(), 0xFFECEFF1.toInt(), 12, false)
+            if (cc.candy.kind == Kind.SAUCE) burstRaw(cx(cc.pos.c.toFloat()), cy(cc.pos.r.toFloat()), 0xFF6D4228.toInt(), 0xFFB9784A.toInt(), 14, false)
         }
         for (pos in res.cagesBroken) {
             burstRaw(cx(pos.c.toFloat()), cy(pos.r.toFloat()), 0xFFB0BEC5.toInt(), 0xFFECEFF1.toInt(), 12, false)
@@ -767,14 +784,17 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
         val y2 = top + 84f * d
         text(c, fmt(displayScore.toInt()), 16f * d, y2, 32f * d, 0xFFFFFFFF.toInt(), Paint.Align.LEFT)
-        val hasIce = g.config.hasIce
+        val cfg = g.config
+        val hasTasks = cfg.hasTasks
         val iceLeft = g.board.iceLeft()
-        val goal = when {
-            hasIce && g.target > 0 -> "Eis: $iceLeft  ·  Ziel ${fmt(g.target)}"
-            hasIce -> "Eis übrig: $iceLeft"
-            else -> "Ziel ${fmt(g.target)}"
-        }
-        text(c, goal, w - 16f * d, y2 - 4f * d, 16f * d, if (hasIce) 0xFFB8E6FF.toInt() else 0xFFFFE9A8.toInt(), Paint.Align.RIGHT)
+        val blocksLeft = g.board.obstacleCount(Kind.BLOCK)
+        val sauceLeft = g.board.obstacleCount(Kind.SAUCE)
+        val parts = ArrayList<String>()
+        if (cfg.hasIce) parts.add("Eis $iceLeft")
+        if (cfg.blocks > 0) parts.add("Blöcke $blocksLeft")
+        if (cfg.sauce > 0) parts.add("Soße $sauceLeft")
+        if (g.target > 0) parts.add("Ziel ${fmt(g.target)}")
+        text(c, parts.joinToString("  ·  "), w - 16f * d, y2 - 4f * d, 15f * d, if (hasTasks) 0xFFB8E6FF.toInt() else 0xFFFFE9A8.toInt(), Paint.Align.RIGHT)
 
         // Fortschrittsbalken: Eis-Level = abgetragenes Eis, Punkte-Level = Punkte bis zum Ziel
         val bx = 16f * d
@@ -784,11 +804,18 @@ class GameView(context: Context, private val store: Store, private val versionNa
         rect.set(bx, by, bx + bw, by + bh)
         p.color = 0x55000000
         c.drawRoundRect(rect, bh / 2f, bh / 2f, p)
-        val frac = if (hasIce) 1f - iceLeft.toFloat() / max(1, g.config.iceTotal) else displayScore / max(1, g.target)
+        val taskTotal = cfg.iceTotal + cfg.blocks * cfg.blockHp + cfg.sauce
+        val taskFrac = 1f - (iceLeft + g.board.obstacleCount()).toFloat() / max(1, taskTotal)
+        val scoreFrac = displayScore / max(1, g.target)
+        val frac = when {
+            hasTasks && g.target > 0 -> (taskFrac + scoreFrac) / 2f
+            hasTasks -> taskFrac
+            else -> scoreFrac
+        }
         val f = frac.coerceIn(0f, 1f)
         if (f > 0.005f) {
             rect.set(bx, by, bx + max(bh, bw * f), by + bh)
-            p.shader = if (hasIce) LinearGradient(bx, 0f, bx + bw, 0f, 0xFF7FD6FF.toInt(), 0xFFFFFFFF.toInt(), Shader.TileMode.CLAMP)
+            p.shader = if (hasTasks) LinearGradient(bx, 0f, bx + bw, 0f, 0xFF7FD6FF.toInt(), 0xFFFFFFFF.toInt(), Shader.TileMode.CLAMP)
             else LinearGradient(bx, 0f, bx + bw, 0f, 0xFFFFE066.toInt(), 0xFFFF6FB5.toInt(), Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, bh / 2f, bh / 2f, p)
             p.shader = null
@@ -801,16 +828,34 @@ class GameView(context: Context, private val store: Store, private val versionNa
         c.save()
         if (shake > 0.5f) c.translate((vr.nextFloat() - 0.5f) * 2f * shake, (vr.nextFloat() - 0.5f) * 2f * shake)
 
-        // Platte
-        rect.set(boardX - 8f * d, boardY - 8f * d, boardX + boardW + 8f * d, boardY + boardH + 8f * d)
-        p.color = 0x66200A3C
-        c.drawRoundRect(rect, 20f * d, 20f * d, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2f * d
-        p.color = 0x55FFFFFF
-        c.drawRoundRect(rect, 20f * d, 20f * d, p)
-        p.style = Paint.Style.FILL
+        // Platte (bei Formfeldern spaltenweise, damit die Aussparungen sichtbar bleiben)
+        val shaped = g.board.top.any { it > 0 }
+        if (!shaped) {
+            rect.set(boardX - 8f * d, boardY - 8f * d, boardX + boardW + 8f * d, boardY + boardH + 8f * d)
+            p.color = 0x66200A3C
+            c.drawRoundRect(rect, 20f * d, 20f * d, p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2f * d
+            p.color = 0x55FFFFFF
+            c.drawRoundRect(rect, 20f * d, 20f * d, p)
+            p.style = Paint.Style.FILL
+        } else {
+            for (col in 0 until COLS) {
+                val t = boardY + g.board.top[col] * cell
+                val padL = if (col == 0 || g.board.top[col - 1] > g.board.top[col]) 6f * d else 0f
+                val padR = if (col == COLS - 1 || g.board.top[col + 1] > g.board.top[col]) 6f * d else 0f
+                rect.set(boardX + col * cell - padL, t - 6f * d, boardX + (col + 1) * cell + padR, boardY + boardH + 6f * d)
+                p.color = 0x88200A3C.toInt()
+                c.drawRoundRect(rect, 10f * d, 10f * d, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2f * d
+                p.color = 0x55FFFFFF
+                c.drawRoundRect(rect, 10f * d, 10f * d, p)
+                p.style = Paint.Style.FILL
+            }
+        }
         for (r in 0 until ROWS) for (col in 0 until COLS) {
+            if (!g.board.playable(r, col)) continue
             p.color = if ((r + col) % 2 == 0) 0x22FFFFFF else 0x0FFFFFFF
             rect.set(boardX + col * cell + d, boardY + r * cell + d, boardX + (col + 1) * cell - d, boardY + (r + 1) * cell - d)
             c.drawRoundRect(rect, 8f * d, 8f * d, p)
@@ -829,7 +874,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         }
 
         c.save()
-        c.clipRect(boardX, boardY, boardX + boardW, boardY + boardH)
+        clipPlayfield(c, g)
         for (v in vis.values) {
             val appear = if (v.pop < 0f) 0f else if (v.pop >= 0.3f) 1f else easeOutBack(v.pop / 0.3f)
             if (appear <= 0f) continue
@@ -868,6 +913,19 @@ class GameView(context: Context, private val store: Store, private val versionNa
             text(c, pp.text, pp.x, pp.y, pp.size * sc, ((a * 255).toInt() shl 24) or 0x00FFF3B0, outline = true)
         }
         c.restore()
+    }
+
+    /** Zeichenbereich der Bonbons: nur die bespielbaren Felder (Spalten unterschiedlich hoch). */
+    private fun clipPlayfield(c: Canvas, g: Game) {
+        if (g.board.top.all { it == 0 }) {
+            c.clipRect(boardX, boardY, boardX + boardW, boardY + boardH)
+            return
+        }
+        tmpPath.reset()
+        for (col in 0 until COLS) {
+            tmpPath.addRect(boardX + col * cell, boardY + g.board.top[col] * cell, boardX + (col + 1) * cell, boardY + boardH, Path.Direction.CW)
+        }
+        c.clipPath(tmpPath)
     }
 
     /** Eis als milchige Glasplatte über dem Feld; jede Schicht bekommt einen eigenen Rahmen. */
@@ -923,7 +981,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
     private fun drawCandy(c: Canvas, sp: Sprites, cd: Candy, x: Float, y: Float, scale: Float, sx: Float, sy: Float, alpha: Int) {
         if (scale <= 0f) return
-        val bmp = sp.get(cd.color, cd.kind)
+        val bmp = if (cd.isObstacle) sp.obstacle(cd) else sp.get(cd.color, cd.kind)
         if (cd.kind == Kind.BOMB) {
             val pulse = 0.85f + 0.15f * sin(time * 6f + cd.id)
             p.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
@@ -941,7 +999,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         c.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, p)
         c.restore()
         p.alpha = 255
-        if (cd.locked > 0 && alpha > 128) drawCage(c, x, y, scale, alpha)
+        if (cd.locked > 0 && !cd.isObstacle && alpha > 128) drawCage(c, x, y, scale, alpha)
         if (cd.kind == Kind.CAKE && alpha > 128) {
             // funkelnde Regenbogen-Sterne um die Torte
             for (i in 0 until 3) {
@@ -1103,9 +1161,8 @@ class GameView(context: Context, private val store: Store, private val versionNa
         text(c, "Level $menuLevel", w / 2f, ly, 30f * d, 0xFFFFFFFF.toInt())
         val st = store.stars(menuLevel)
         for (i in 0 until 3) drawStar(c, w / 2f + (i - 1) * 30f * d, ly + 26f * d, 11f * d, st > i)
-        val goalText = if (cfg.hasIce) "Eis zerschlagen" else "Ziel ${fmt(cfg.target)}"
         val extra = if (cfg.cages > 0) "  ·  Käfige" else ""
-        text(c, "$goalText$extra  ·  ${cfg.moves} Züge", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
+        text(c, "${cfg.goalText()}$extra  ·  ${cfg.moves} Züge", w / 2f, ly + 58f * d, 14f * d, 0xFFFFE9A8.toInt(), outline = false)
 
         val ab = 46f * d
         val prev = RectF(w / 2f - 130f * d - ab / 2f, ly - 30f * d, w / 2f - 130f * d + ab / 2f, ly - 30f * d + ab)
@@ -1190,7 +1247,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         }
         val shown = if (overlayT < 1.3f) wonFrom + ((g.score - wonFrom) * easeOutCubic(overlayT / 1.3f)).toInt() else g.score
         text(c, fmt(shown), r.centerX(), r.top + 196f * d, 36f * d, 0xFFFFFFFF.toInt())
-        text(c, if (g.config.hasIce) "Alles Eis zerschlagen! ${g.movesLeft} Züge übrig" else "Ziel ${fmt(g.target)} erreicht! ${g.movesLeft} Züge übrig", r.centerX(), r.top + 222f * d, 15f * d, 0xFFFFE9A8.toInt(), outline = false)
+        text(c, "Ziel erreicht! ${g.movesLeft} Züge übrig", r.centerX(), r.top + 222f * d, 15f * d, 0xFFFFE9A8.toInt(), outline = false)
         val bw = r.width() - 60f * d
         val bh = 52f * d
         var y = r.top + 246f * d
