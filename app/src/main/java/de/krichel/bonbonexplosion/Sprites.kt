@@ -164,7 +164,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         val round = CornerPathEffect(if (gems) R * 0.04f else R * 0.2f)
 
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = 0x66000000
+            this.color = if (gems) (BASE[color] and 0x00FFFFFF) or 0x55000000 else 0x66000000
             pathEffect = round
             maskFilter = BlurMaskFilter(R * 0.14f, BlurMaskFilter.Blur.NORMAL)
         }
@@ -178,13 +178,14 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
                 floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
             )
         }
-        cv.drawPath(shape, fill)
+        if (cut == null) cv.drawPath(shape, fill)
         if (cut != null) drawFacets(cv, cut, IntArray(cut.size) { BASE[color] }, IntArray(cut.size) { LIGHT[color] }, IntArray(cut.size) { DARK[color] })
 
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = R * 0.07f
-            this.color = DARK[color]
+            this.color = if (gems) LIGHT[color] else DARK[color]
+            if (gems) strokeWidth = R * 0.05f
             pathEffect = round
         }
         cv.drawPath(shape, stroke)
@@ -208,7 +209,9 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         }
         // Glanzlicht
         if (gems) {
-            drawGlint(cv, -R * 0.3f, -R * 0.32f, R * 0.24f)
+            drawSheen(cv, R)
+            drawGlint(cv, -R * 0.34f, -R * 0.36f, R * 0.3f)
+            drawGlint(cv, R * 0.34f, R * 0.4f, R * 0.13f)
         } else {
             white.alpha = 175
             cv.save()
@@ -280,7 +283,7 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val k = 0.52f
         val n = pts.size
-        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.012f; color = 0x77FFFFFF }
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = size * 0.012f; color = 0xAAFFFFFF.toInt() }
         for (i in 0 until n) {
             val (x0, y0) = pts[i]
             val (x1, y1) = pts[(i + 1) % n]
@@ -288,15 +291,29 @@ class Sprites(private val size: Int, private val gems: Boolean = false) {
             val my = (y0 + y1) / 2f
             val len = kotlin.math.sqrt(mx * mx + my * my).coerceAtLeast(1f)
             val lit = -(mx * 0.6f + my * 0.8f) / len   // -1 (abgewandt) … 1 (zum Licht)
-            p.color = if (lit >= 0f) mix(base[i], light[i], lit) else mix(base[i], dark[i], -lit)
+            // abwechselnd heller/dunkler: so wirkt der Stein gläsern statt wie Plastik
+            val shade = (lit + if (i % 2 == 0) 0.45f else -0.45f).coerceIn(-1f, 1f)
+            val rgb = if (shade >= 0f) mix(base[i], light[i], shade) else mix(base[i], dark[i], -shade)
+            p.color = withAlpha(rgb, if (shade > 0.5f) 0xE6 else 0xB8)   // durchscheinend
             val facet = polygon(listOf(x0 to y0, x1 to y1, x1 * k to y1 * k, x0 * k to y0 * k))
             cv.drawPath(facet, p)
             cv.drawPath(facet, edge)
         }
         val table = polygon(pts.map { it.first * k to it.second * k })
-        p.shader = LinearGradient(-size * 0.2f, -size * 0.2f, size * 0.2f, size * 0.2f, mix(base[0], light[0], 0.7f), base[0], Shader.TileMode.CLAMP)
+        p.color = 0xFFFFFFFF.toInt()
+        // Tafel: oben dunkel-klar, unten hell – das durchfallende Licht sammelt sich gegenüber
+        p.shader = LinearGradient(-size * 0.18f, -size * 0.18f, size * 0.18f, size * 0.18f, withAlpha(mix(base[0], dark[0], 0.35f), 0xB0), withAlpha(light[0], 0xD8), Shader.TileMode.CLAMP)
         cv.drawPath(table, p)
         cv.drawPath(table, edge)
+    }
+
+    private fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a shl 24)
+
+    /** Schräger Lichtreflex über der oberen Hälfte. */
+    private fun drawSheen(cv: Canvas, R: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(-R, -R, R * 0.2f, R * 0.2f, 0x99FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        cv.drawPath(polygon(listOf(-1.2f * R to -1.2f * R, 0.9f * R to -1.2f * R, -1.2f * R to 0.9f * R)), p)
     }
 
     private fun mix(a: Int, b: Int, t: Float): Int {

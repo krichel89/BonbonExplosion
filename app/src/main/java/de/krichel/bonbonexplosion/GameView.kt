@@ -100,8 +100,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private var overlayT = 0f
     private var banner: String? = null
     private var bannerT = 0f
-    private var idle = 0f
-    private var hintIds: Pair<Int, Int>? = null
     private var selected: Pos? = null
     private var selectedId = -1
     private var lastNanos = 0L
@@ -206,8 +204,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
         finaleQueue.clear()
         displayScore = 0f
         selected = null
-        hintIds = null
-        idle = 0f
         vis.clear(); dying.clear(); particles.clear(); popups.clear(); fxs.clear(); timers.clear()
         pending = null
         // Bonbons fallen von oben herein
@@ -218,7 +214,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         }
         gravityPhase = true
         turnActive = true
-        waitSettled { gravityPhase = false; turnActive = false; idle = 0f }
+        waitSettled { gravityPhase = false; turnActive = false }
         showBanner(
             when {
                 level == 2 -> "Neu: Eis! Räume es ab!"
@@ -250,13 +246,12 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 va.ovr = b; vb.ovr = a
                 waitSettled {
                     va.ovr = null; vb.ovr = null
-                    waitSettled { turnActive = false; idle = 0f }
+                    waitSettled { turnActive = false }
                 }
             }
             SwapResult.OK -> {
                 turnActive = true
                 selected = null
-                hintIds = null
                 haptic(HapticFeedbackConstants.VIRTUAL_KEY)
                 waitSettled { resolveLoop() }
             }
@@ -302,8 +297,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (!g.useJoker(which, pos)) return
         turnActive = true
         selected = null
-        hintIds = null
-        idle = 0f
         haptic(HapticFeedbackConstants.LONG_PRESS)
         shake = max(shake, if (which == JOKER_BOOM) 10f * d else 4f * d)
         resolveLoop()
@@ -319,7 +312,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 jokerMode = -1
                 turnActive = true
                 selected = null
-                hintIds = null
                 showBanner("Gemischt!")
                 syncVisuals(true)
                 waitSettled { finishTurn() }
@@ -361,7 +353,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
     private fun finishTurn() {
         turnActive = false
-        idle = 0f
     }
 
     /** Finale: Joker fallen herein und werden nacheinander ausgelöst, danach platzt der Rest. */
@@ -716,18 +707,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
             pending = null
             pa()
         }
-
-        // Tipp nach Leerlauf
-        if (screen == Screen.PLAY && !turnActive && pending == null && g != null) {
-            idle += dt
-            if (idle > 6f && hintIds == null) {
-                g.findHint()?.let { (a, b) ->
-                    val ia = g.board[a]?.id
-                    val ib = g.board[b]?.id
-                    if (ia != null && ib != null) hintIds = ia to ib
-                }
-            }
-        }
     }
 
     // ---------- Zeichnen ----------
@@ -979,8 +958,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
             val appear = if (v.pop < 0f) 0f else if (v.pop >= 0.3f) 1f else easeOutBack(v.pop / 0.3f)
             if (appear <= 0f) continue
             var s = appear
-            val hint = hintIds
-            if (hint != null && (v.candy.id == hint.first || v.candy.id == hint.second)) s *= 1f + 0.1f * sin(time * 9f)
             if (v.candy.id == selectedId && sel != null) s *= 1.08f
             drawCandy(c, sp, v.candy, cx(v.x), cy(v.y), s, 1f + 0.16f * v.squash, 1f - 0.16f * v.squash, 255)
         }
@@ -1083,10 +1060,10 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (scale <= 0f) return
         val bmp = if (cd.isObstacle) sp.obstacle(cd) else sp.get(cd.color, cd.kind)
         if (cd.kind == Kind.BOMB) {
-            val pulse = 0.85f + 0.15f * sin(time * 6f + cd.id)
-            p.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
+            // ruhiger Schein, ohne Blinken
+            p.alpha = (alpha * 0.8f).toInt()
             val a = sp.aura
-            val k = scale * cell * 1.5f * pulse / a.width
+            val k = scale * cell * 1.4f / a.width
             c.save(); c.translate(x, y); c.scale(k, k)
             c.drawBitmap(a, -a.width / 2f, -a.height / 2f, p)
             c.restore()
@@ -1418,7 +1395,6 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 pressedIdx = buttonAt(e.x, e.y)
                 dragFrom = null
                 if (pressedIdx < 0 && canInput) {
-                    idle = 0f; hintIds = null
                     dragFrom = cellAt(e.x, e.y)
                 }
             }

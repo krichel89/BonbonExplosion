@@ -75,3 +75,5 @@ Im Menü unter „Spielen“: **endlos**, ohne Zugbegrenzung, ohne Ziel und ohne
 ## Juwelen-Look
 
 Im Menü oben rechts lässt sich zwischen „Bonbons“ und „Juwelen“ umschalten (wird gespeichert). Jede Farbe hat einen eigenen Schliff, die Torte wird zum bunten Diamanten. Die Spielregeln bleiben gleich.
+
+Zugvorschläge gibt es nicht. Nur die Torte bzw. der bunte Diamant funkelt; die Bombe hat einen ruhigen Schein.
