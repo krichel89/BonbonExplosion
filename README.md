@@ -87,3 +87,7 @@ Zugvorschläge gibt es nicht. Nur die Torte bzw. der bunte Diamant funkelt; die 
 ## Feldgröße
 
 Alle Level haben **9×9** Felder, jedes 5. Level **9×10**. Züge neu kalibriert.
+
+## Belohnung aus Daheim
+
+Freiwillig: Im Menü oben links „Mit Daheim“ verbindet das Spiel mit der Familien-Taskverwaltung „Daheim“ auf dem eigenen Server. Danach sind die ersten 10 Level und alles schon Erspielte frei; weitere Level gibt es im Paket gegen Punkte aus erledigten Aufgaben. Preis und Paketgröße legt der Server fest. Offline gilt der zuletzt bekannte Stand. Ohne Verbindung läuft das Spiel wie bisher, das freie Spiel ist nie gesperrt. Code: `Daheim.kt`.

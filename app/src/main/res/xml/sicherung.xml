@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Der Zugang zu Daheim bleibt auf dem Handy. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="daheim.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="daheim.xml" />
+    </device-transfer>
+</data-extraction-rules>

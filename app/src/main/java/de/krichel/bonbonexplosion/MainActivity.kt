@@ -20,7 +20,7 @@ class MainActivity : Activity() {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes = lp
         }
-        gameView = GameView(this, Store(this), versionName())
+        gameView = GameView(this, Store(this), Daheim(this), versionName())
         setContentView(gameView)
         hideSystemUi()
     }
@@ -52,6 +52,11 @@ class MainActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameView.onResumeGame()
     }
 
     override fun onPause() {
