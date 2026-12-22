@@ -51,7 +51,7 @@ class GameTest {
         assertTrue(LevelConfig.of(19).iceTotal > LevelConfig.of(3).iceTotal)
         for (l in 1..80) {
             val c = LevelConfig.of(l)
-            assertTrue(c.moves in 22..45)
+            assertTrue(c.moves in 22..48)
             assertTrue(c.iceTotal <= LevelConfig.iceBudget(l))
             // Eis nie am äußersten Rand, Ziel immer vorhanden (Punkte oder Eis)
             for (r in 0 until ROWS) for (col in 0 until COLS)

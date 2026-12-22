@@ -47,7 +47,10 @@ class LevelConfig(
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
-        fun movesFor(l: Int): Int = if (l < MOVES.size) MOVES[l] else MOVES[MOVES.size - 10 + (l - MOVES.size) % 10]
+        fun movesFor(l: Int): Int = min(48, EASE_MOVES + if (l < MOVES.size) MOVES[l] else MOVES[MOVES.size - 10 + (l - MOVES.size) % 10])
+
+        /** Zusatzzüge gegenüber der Bot-Kalibrierung: das Spiel soll insgesamt leichter sein. */
+        private const val EASE_MOVES = 3
 
         private val INTRO = arrayOf("S", "I", "B", "S", "IC", "B", "I", "SC", "IB", "BC", "ICB", "SB")
         private val CYCLE = arrayOf("IC", "B", "SC", "IB", "SC", "ICB", "I", "BC", "SB", "ICB")
@@ -76,20 +79,20 @@ class LevelConfig(
             val score = 'S' in th
             val moves = movesFor(l)
             val factor = if ('B' in th || shapeOf(l) == 3) 8 else 10   // neben Blöcken und im engen Tal bleibt weniger Zeit für Punkte
-            val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 500) * 50
-            val cages = if ('C' in th) max(2, min(8, (l - 3) / 2)) else 0
+            val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 600) * 50
+            val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) else 0
             val shape = shapeOf(l)
             val top = SHAPES[shape].copyOf()
             val ice = if ('I' in th) iceLayout(l) else emptyIce()
             for (r in 0 until ROWS) for (c in 0 until COLS) if (r < top[c]) ice[r][c] = 0
             val blocks = when (th) {
-                "B" -> min(16, 6 + l / 2)
-                "BC" -> min(10, 4 + l / 3)
-                else -> if ('B' in th) min(8, 3 + l / 4) else 0
+                "B" -> min(14, 5 + l / 2)
+                "BC" -> min(8, 3 + l / 3)
+                else -> if ('B' in th) min(7, 2 + l / 4) else 0
             }
             return LevelConfig(
                 l, moves, target, if (l <= 3) 5 else 6, ice, cages,
-                blocks, if (l >= 15) 2 else 1, shape, top
+                blocks, 1, shape, top
             )
         }
 
@@ -125,7 +128,7 @@ class LevelConfig(
         }
 
         /** Obergrenze der Eisschichten je Level. Gekürzt wird von den Ecken/Rändern her, denn dort ist Eis am schwersten zu räumen. */
-        fun iceBudget(level: Int): Int = min(48, 12 + 2 * level)
+        fun iceBudget(level: Int): Int = min(40, 10 + 2 * level)
 
         private fun trimToBudget(ice: Array<IntArray>, level: Int) {
             var total = ice.sumOf { it.sum() }
