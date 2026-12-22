@@ -528,4 +528,42 @@ class GameTest {
             for (r in 0 until ROWS) for (c in 0 until COLS) assertEquals(g.board.playable(r, c), g.board.grid[r][c] != null)
         }
     }
+
+    @Test
+    fun cakeComboOpensCagesOfThatColor() {
+        val g = Game(1, 21L)
+        val rows = emptyRows()
+        load(g, *rows)
+        val col = g.board.grid[0][0]!!.color
+        g.board.grid[5][5] = g.board.create(col).also { it.locked = 1 }
+        g.board.grid[4][4] = g.board.create(-1, Kind.CAKE)
+        g.board.grid[4][5] = g.board.create(col)
+        val combo = g.trySwap(Pos(4, 4), Pos(4, 5))
+        assertEquals(SwapResult.OK, combo)
+        val st = g.resolveStep()!!
+        assertTrue(st.cagesBroken.contains(Pos(5, 5)))
+        assertTrue(g.board.grid[5][5] != null && g.board.grid[5][5]!!.locked == 0)
+    }
+
+    @Test
+    fun jokersWorkWithoutMoves() {
+        val g = Game(1, 22L)
+        val moves = g.movesLeft
+        assertTrue(g.useShuffle())
+        assertFalse(g.board.hasRuns())
+        assertTrue(g.board.hasMove())
+        assertTrue(g.useJoker(JOKER_HAMMER, Pos(3, 3)))
+        val one = g.resolveStep()!!
+        assertEquals(1, one.cleared.size)
+        g.applyGravity()
+        while (g.resolveStep() != null) g.applyGravity()
+        assertTrue(g.useJoker(JOKER_BOOM, Pos(4, 4)))
+        val nine = g.resolveStep()!!
+        assertTrue(nine.cleared.size >= 9)
+        assertEquals(moves, g.movesLeft)
+        assertEquals(1, g.jokers[JOKER_HAMMER])
+        assertEquals(0, g.jokers[JOKER_BOOM])
+        assertFalse(g.useJoker(JOKER_BOOM, Pos(2, 2)))
+        g.useShuffle(); assertFalse(g.useShuffle())
+    }
 }

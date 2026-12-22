@@ -76,6 +76,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private var gravityPhase = false
     private var ended = false
     private var finaleOn = false
+    private var jokerMode = -1   // aktivierter Joker (Hammer/Bumm), wartet auf Tipp aufs Feld
     private val finaleQueue = ArrayList<Int>()
     private var wonFrom = 0
     private var pending: (() -> Unit)? = null
@@ -113,6 +114,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private var cell = 0f
     private var boardX = 0f
     private var boardY = 0f
+    private val JOKER_BAR_H = 66f
     private var boardW = 0f
     private var boardH = 0f
     private var sprites: Sprites? = null
@@ -156,7 +158,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         val margin = 10f * d
         val hudBottom = topInset + 122f * d
         val availW = w - 2 * margin
-        val availH = h - hudBottom - 20f * d
+        val availH = h - hudBottom - 20f * d - JOKER_BAR_H * d
         cell = max(16f, min(availW / COLS, availH / ROWS))
         boardW = cell * COLS
         boardH = cell * ROWS
@@ -188,6 +190,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         screen = Screen.PLAY
         ended = false
         finaleOn = false
+        jokerMode = -1
         finaleQueue.clear()
         displayScore = 0f
         selected = null
@@ -276,6 +279,70 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 waitSettled { finishTurn() }
             }
             Outcome.CONTINUE -> finishTurn()
+        }
+    }
+
+    private fun useJokerAt(pos: Pos) {
+        val g = game ?: return
+        val which = jokerMode
+        jokerMode = -1
+        if (!g.useJoker(which, pos)) return
+        turnActive = true
+        selected = null
+        hintIds = null
+        idle = 0f
+        haptic(HapticFeedbackConstants.LONG_PRESS)
+        shake = max(shake, if (which == JOKER_BOOM) 10f * d else 4f * d)
+        resolveLoop()
+    }
+
+    private fun onJoker(which: Int) {
+        val g = game ?: return
+        if (!canInput || g.jokers[which] <= 0) return
+        haptic(HapticFeedbackConstants.VIRTUAL_KEY)
+        when (which) {
+            JOKER_SHUFFLE -> {
+                if (!g.useShuffle()) return
+                jokerMode = -1
+                turnActive = true
+                selected = null
+                hintIds = null
+                showBanner("Gemischt!")
+                syncVisuals(true)
+                waitSettled { finishTurn() }
+            }
+            else -> {
+                if (jokerMode == which) { jokerMode = -1; return }
+                jokerMode = which
+                showBanner(if (which == JOKER_HAMMER) "Hammer: Tippe ein Bonbon!" else "Bumm: Tippe die Mitte!")
+            }
+        }
+    }
+
+    private fun drawJokerBar(c: Canvas, g: Game) {
+        val w = width.toFloat()
+        val gap = 10f * d
+        val bw = (w - 2 * 14f * d - 2 * gap) / 3f
+        val bh = 44f * d
+        val top = min(boardY + boardH + 14f * d, height - bh - 10f * d)
+        val names = arrayOf("Mischen", "Hammer", "Bumm")
+        for (i in 0 until 3) {
+            val left = 14f * d + i * (bw + gap)
+            rect.set(left, top, left + bw, top + bh)
+            val n = g.jokers[i]
+            val armed = jokerMode == i
+            val on = n > 0 && canInput
+            val (c1, c2) = when {
+                armed -> 0xFFFFD54F.toInt() to 0xFFFF9800.toInt()
+                n <= 0 -> 0xFF8A7F96.toInt() to 0xFF5E5469.toInt()
+                else -> when (i) {
+                    0 -> 0xFF5CC8FF.toInt() to 0xFF2B7BD6.toInt()
+                    1 -> 0xFFFF8A65.toInt() to 0xFFD84315.toInt()
+                    else -> 0xFFC77DFF.toInt() to 0xFF7B2CBF.toInt()
+                }
+            }
+            val idx = i
+            button(c, RectF(rect), "${names[i]}  $n", c1, c2, 15f * d) { if (on || armed) onJoker(idx) }
         }
     }
 
@@ -638,6 +705,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 if (g != null) {
                     drawHud(canvas, g)
                     drawBoard(canvas, g)
+                    drawJokerBar(canvas, g)
                     drawBanner(canvas)
                 }
                 when (screen) {
@@ -1303,7 +1371,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             }
             MotionEvent.ACTION_MOVE -> {
                 val from = dragFrom
-                if (from != null && canInput) {
+                if (from != null && canInput && jokerMode < 0) {
                     val dx = e.x - cx(from.c.toFloat())
                     val dy = e.y - cy(from.r.toFloat())
                     if (max(abs(dx), abs(dy)) > cell * 0.35f) {
@@ -1322,7 +1390,9 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 } else {
                     val from = dragFrom
                     dragFrom = null
-                    if (from != null && canInput) {
+                    if (from != null && canInput && jokerMode >= 0) {
+                        useJokerAt(from)
+                    } else if (from != null && canInput) {
                         val s = selected
                         if (s == null) select(from)
                         else if (s == from) selected = null
@@ -1355,6 +1425,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
     private fun pauseGame() {
         if (screen != Screen.PLAY) return
         screen = Screen.PAUSE
+        jokerMode = -1
         overlayT = 0f
         pressedIdx = -1
         dragFrom = null

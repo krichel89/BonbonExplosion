@@ -167,6 +167,10 @@ class StepResult(
     val obstacleHits: List<Pos> = emptyList()  // Blöcke, die getroffen, aber noch nicht weg sind
 )
 
+const val JOKER_SHUFFLE = 0
+const val JOKER_HAMMER = 1
+const val JOKER_BOOM = 2
+
 private val NEIGHBOURS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
 private class Combo(val cells: Set<Pos>, val noTrigger: Set<Pos>, val effects: List<Effect>)
@@ -304,9 +308,9 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
             cells.add(a); cells.add(b)
             for (r in 0 until rows) for (c in 0 until cols) {
                 val cd = board.grid[r][c] ?: continue
-                if (cd.color != color || cd.locked > 0) continue
+                if (cd.color != color) continue
                 // Torte + Streifen/Bombe: ALLE Bonbons der Farbe werden zu dieser Spezialart
-                when (other.kind) {
+                if (cd.locked == 0) when (other.kind) {   // Käfig-Bonbons öffnen sich nur
                     Kind.STRIPE_H, Kind.STRIPE_V ->
                         if (cd !== other) cd.kind = if (board.rng.nextBoolean()) Kind.STRIPE_H else Kind.STRIPE_V
                     Kind.BOMB -> cd.kind = Kind.BOMB
@@ -492,6 +496,35 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
         val cd = board[pos] ?: return false
         if (!cd.isSpecial) return false
         forced = Combo(setOf(pos), emptySet(), emptyList())
+        cascade = 0
+        lastSwap = null
+        return true
+    }
+
+    /** Joker pro Level: Mischen, Hammer, Bumm. */
+    val jokers = intArrayOf(2, 2, 1)
+
+    /** Joker "Mischen": kostet keinen Zug. */
+    fun useShuffle(): Boolean {
+        if (jokers[JOKER_SHUFFLE] <= 0) return false
+        jokers[JOKER_SHUFFLE]--
+        board.shuffle()
+        return true
+    }
+
+    /** Joker "Hammer" (ein Feld) oder "Bumm" (3x3 um das Feld): kostet keinen Zug. Danach [resolveStep] aufrufen. */
+    fun useJoker(which: Int, pos: Pos): Boolean {
+        if (which != JOKER_HAMMER && which != JOKER_BOOM) return false
+        if (jokers[which] <= 0 || board[pos] == null) return false
+        jokers[which]--
+        val cells = LinkedHashSet<Pos>()
+        val effects = ArrayList<Effect>()
+        if (which == JOKER_HAMMER) cells.add(pos) else {
+            for (r in pos.r - 1..pos.r + 1) for (c in pos.c - 1..pos.c + 1)
+                if (board.inside(r, c) && board.grid[r][c] != null) cells.add(Pos(r, c))
+            effects.add(Effect(EffectType.BLAST, pos))
+        }
+        forced = Combo(cells, emptySet(), effects)
         cascade = 0
         lastSwap = null
         return true

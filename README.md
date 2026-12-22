@@ -59,3 +59,6 @@ Jedes Level hat ein Thema aus Bausteinen: **S** Punkte-Ziel, **I** Eis, **C** K�
 - **Blöcke** (grau, starke mit Goldrahmen = 2 Treffer): fallen mit, sind nicht tauschbar; sie gehen kaputt, wenn daneben Bonbons geräumt werden, oder durch Spezial-Bonbons.
 - **Spielfeld-Formen**: Pyramide, Burg, Tal, abgerundete Ecken, zwei Türme (ab Level 4); die Spalten sind unterschiedlich hoch.
 - Züge je Level sind per Greedy-Bot kalibriert (Bot schafft 80–100 %).
+
+## Joker
+Unter dem Feld: **Mischen** (2×), **Hammer** (2×, zerschlägt ein Feld) und **Bumm** (1×, 3×3-Explosion). Joker kosten keinen Zug und gelten pro Level. Hammer und Bumm: Knopf antippen, dann das Ziel-Bonbon.
