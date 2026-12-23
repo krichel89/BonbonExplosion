@@ -87,3 +87,8 @@ Zugvorschläge gibt es nicht. Nur die Torte bzw. der bunte Diamant funkelt; die 
 ## Feldgröße
 
 Alle Level haben **9×11** Felder, jedes 5. Level **9×12**. Züge neu kalibriert.
+
+## Schwierigkeit und neue Feldformen
+
+- Im Menü einstellbar von −10 bis +10: je Stufe 5 % weniger (bzw. mehr) Züge und 4 % höheres (bzw. niedrigeres) Punkteziel. Gilt ab dem nächsten Levelstart, nicht im freien Spiel.
+- Neue Formen: zwei Etagen, vier Inseln, Durchbrüche (Bonbons fallen durch die Lücken) und Transporter (was links unten ankommt, fällt rechts oben wieder herein).

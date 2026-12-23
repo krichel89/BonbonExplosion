@@ -36,6 +36,10 @@ class Store(context: Context) {
         get() = sp.getBoolean("gems", false)
         set(v) { sp.edit().putBoolean("gems", v).apply() }
 
+    var difficulty: Int
+        get() = sp.getInt("difficulty", 0)
+        set(v) { sp.edit().putInt("difficulty", v).apply() }
+
     fun stars(level: Int): Int = sp.getInt("stars_$level", 0)
     fun best(level: Int): Int = sp.getInt("best_$level", 0)
     fun record(level: Int, stars: Int, score: Int) {
@@ -134,6 +138,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
     init {
         isFocusable = true
+        LevelConfig.difficulty = store.difficulty
         repeat(16) { bubbles.add(Bubble(vr.nextFloat(), vr.nextFloat(), (14 + vr.nextInt(40)) * d, 0.02f + vr.nextFloat() * 0.04f, vr.nextFloat() * 6.28f)) }
     }
 
@@ -225,7 +230,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 level == 7 -> "Neu: Dickes Eis!"
                 LevelConfig.isFree(level) -> "Freies Spiel: endlos, ohne Zugbegrenzung!"
                 level == 3 -> "Neu: Blöcke! Räume daneben ab."
-                level == 4 -> "Neu: Spielfelder mit Form!"
+                level == 4 -> "Neu: Transporter! Links raus, rechts rein."
                 else -> "Level $level: ${g.config.goalText()}"
             }
         )
@@ -653,6 +658,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                 val o = v.ovr
                 v.tx = (o?.c ?: c).toFloat()
                 v.ty = (o?.r ?: r).toFloat()
+                if (gravityPhase && abs(v.tx - v.x) > 1.5f) { v.x = v.tx; v.y = v.ty - ROWS; v.vy = 0f }
                 v.x += (v.tx - v.x) * kx
                 if (abs(v.tx - v.x) < 0.01f) v.x = v.tx
                 if (gravityPhase && v.y < v.ty - 0.0005f) {
@@ -910,16 +916,18 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
         // Platte (bei Formfeldern spaltenweise, damit die Aussparungen sichtbar bleiben)
         // Eine zusammenhängende Grundplatte entlang der Säulen (einzelne Platten würden sich überlappen)
-        val plate = platePath(g.board.top, 5f * d)
-        p.pathEffect = CornerPathEffect(14f * d)
-        p.color = 0x66000000
-        c.drawPath(plate, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2f * d
-        p.color = 0x55FFFFFF
-        c.drawPath(plate, p)
-        p.style = Paint.Style.FILL
-        p.pathEffect = null
+        if (g.config.mask == null) {
+            val plate = platePath(g.board.top, 5f * d)
+            p.pathEffect = CornerPathEffect(14f * d)
+            p.color = 0x66000000
+            c.drawPath(plate, p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2f * d
+            p.color = 0x55FFFFFF
+            c.drawPath(plate, p)
+            p.style = Paint.Style.FILL
+            p.pathEffect = null
+        } else drawMaskFrame(c, g)
         for (r in 0 until ROWS) for (col in 0 until COLS) {
             if (!g.board.playable(r, col)) continue
             p.color = if ((r + col) % 2 == 0) 0x22FFFFFF else 0x0FFFFFFF
@@ -969,6 +977,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
             drawCandy(c, sp, dy.candy, cx(x), cy(y), max(0f, s), 1f, 1f, alpha.coerceIn(0, 255))
         }
         c.restore()
+        drawPortals(c, g)
 
         for (f in fxs) drawFx(c, f)
         for (pp in popups) {
@@ -1001,15 +1010,58 @@ class GameView(context: Context, private val store: Store, private val versionNa
 
     /** Zeichenbereich der Bonbons: nur die bespielbaren Felder (Spalten unterschiedlich hoch). */
     private fun clipPlayfield(c: Canvas, g: Game) {
-        if (g.board.top.all { it == 0 }) {
+        if (g.board.top.all { it == 0 } && g.config.mask == null) {
             c.clipRect(boardX, boardY, boardX + boardW, boardY + boardH)
             return
         }
         tmpPath.reset()
-        for (col in 0 until COLS) {
-            tmpPath.addRect(boardX + col * cell, boardY + g.board.top[col] * cell, boardX + (col + 1) * cell, boardY + boardH, Path.Direction.CW)
+        for (col in 0 until COLS) for (r in 0 until ROWS) {
+            if (!g.board.playable(r, col)) continue
+            tmpPath.addRect(boardX + col * cell, boardY + r * cell, boardX + (col + 1) * cell, boardY + (r + 1) * cell, Path.Direction.CW)
         }
         c.clipPath(tmpPath)
+    }
+
+    /** Grundplatte und Umriss für Felder mit Löchern: eine Linie überall, wo ein Spielfeld endet. */
+    private fun drawMaskFrame(c: Canvas, g: Game) {
+        val b = g.board
+        fun open(r: Int, col: Int) = b.inside(r, col) && b.playable(r, col)
+        p.color = 0x66000000
+        for (r in 0 until ROWS) for (col in 0 until COLS) if (open(r, col))
+            c.drawRect(boardX + col * cell, boardY + r * cell, boardX + (col + 1) * cell, boardY + (r + 1) * cell, p)
+        p.strokeWidth = 2f * d
+        p.color = 0x88FFFFFF.toInt()
+        for (r in 0 until ROWS) for (col in 0 until COLS) {
+            if (!open(r, col)) continue
+            val l = boardX + col * cell
+            val t = boardY + r * cell
+            if (!open(r - 1, col)) c.drawLine(l, t, l + cell, t, p)
+            if (!open(r + 1, col)) c.drawLine(l, t + cell, l + cell, t + cell, p)
+            if (!open(r, col - 1)) c.drawLine(l, t, l, t + cell, p)
+            if (!open(r, col + 1)) c.drawLine(l + cell, t, l + cell, t + cell, p)
+        }
+    }
+
+    /** Transporter: gleiche Farbe = verbunden. Pfeil unten am Ausgang, oben am Eingang. */
+    private fun drawPortals(c: Canvas, g: Game) {
+        val colors = intArrayOf(0xFF00E5FF.toInt(), 0xFFFFD740.toInt(), 0xFFFF80AB.toInt(), 0xFFB2FF59.toInt())
+        var k = 0
+        for (to in 0 until COLS) {
+            val from = g.board.link[to]
+            if (from < 0) continue
+            p.color = colors[k++ % colors.size]
+            for ((col, y) in listOf(from to boardY + ROWS * cell, to to boardY)) {
+                val x = boardX + (col + 0.5f) * cell
+                rect.set(x - cell * 0.42f, y - 2.5f * d, x + cell * 0.42f, y + 2.5f * d)
+                c.drawRoundRect(rect, 2.5f * d, 2.5f * d, p)
+                tmpPath.reset()
+                tmpPath.moveTo(x - cell * 0.18f, y + 3f * d)
+                tmpPath.lineTo(x + cell * 0.18f, y + 3f * d)
+                tmpPath.lineTo(x, y + 3f * d + cell * 0.2f)
+                tmpPath.close()
+                c.drawPath(tmpPath, p)
+            }
+        }
     }
 
     /** Eis als klare Glasplatte über dem festgefrorenen Stein; die zweite Schicht hat einen zweiten Rahmen. */
@@ -1263,8 +1315,28 @@ class GameView(context: Context, private val store: Store, private val versionNa
         smallButton(c, prev, { if (menuLevel > 1) menuLevel-- }) { cv, r -> arrow(cv, r, -1, menuLevel > 1) }
         smallButton(c, next, { if (menuLevel < store.unlocked) menuLevel++ }) { cv, r -> arrow(cv, r, 1, menuLevel < unlocked) }
 
+        // Schwierigkeit in feinen Stufen
+        val dy = ly + 92f * d
+        val hard = store.difficulty
+        val label = when {
+            hard == 0 -> "Schwierigkeit: normal"
+            hard > 0 -> "Schwierigkeit: +$hard"
+            else -> "Schwierigkeit: −${-hard}"
+        }
+        text(c, label, w / 2f, dy + 6f * d, 16f * d, 0xFFFFFFFF.toInt())
+        fun step(by: Int) {
+            store.difficulty = (store.difficulty + by).coerceIn(-LevelConfig.MAX_DIFFICULTY, LevelConfig.MAX_DIFFICULTY)
+            LevelConfig.difficulty = store.difficulty
+        }
+        val sb = 40f * d
+        val minus = RectF(w / 2f - 130f * d - sb / 2f, dy - sb / 2f, w / 2f - 130f * d + sb / 2f, dy + sb / 2f)
+        val plus = RectF(w / 2f + 130f * d - sb / 2f, dy - sb / 2f, w / 2f + 130f * d + sb / 2f, dy + sb / 2f)
+        smallButton(c, minus, { step(-1) }) { cv, r -> text(cv, "−", r.centerX(), r.centerY() + 9f * d, 26f * d, 0xFFFFFFFF.toInt()) }
+        smallButton(c, plus, { step(1) }) { cv, r -> text(cv, "+", r.centerX(), r.centerY() + 9f * d, 26f * d, 0xFFFFFFFF.toInt()) }
+
         val pw = min(w * 0.7f, 300f * d)
-        val play = RectF((w - pw) / 2f, h * 0.76f, (w + pw) / 2f, h * 0.76f + 64f * d)
+        val playTop = max(h * 0.76f, dy + 30f * d)
+        val play = RectF((w - pw) / 2f, playTop, (w + pw) / 2f, playTop + 64f * d)
         val pulse = 1f + 0.03f * sin(time * 4f)
         c.save(); c.scale(pulse, pulse, play.centerX(), play.centerY())
         button(c, play, "Spielen", 0xFF7BE06A.toInt(), 0xFF22A745.toInt(), 30f * d) { startLevel(menuLevel) }
@@ -1387,7 +1459,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
         if (cell <= 0f) return null
         val c = floor((x - boardX) / cell).toInt()
         val r = floor((y - boardY) / cell).toInt()
-        return if (r in 0 until ROWS && c in 0 until COLS) Pos(r, c) else null
+        return if (r in 0 until ROWS && c in 0 until COLS && game?.board?.playable(r, c) != false) Pos(r, c) else null
     }
 
     private fun buttonAt(x: Float, y: Float): Int {
@@ -1423,7 +1495,7 @@ class GameView(context: Context, private val store: Store, private val versionNa
                         val to = if (abs(dx) > abs(dy)) Pos(from.r, from.c + if (dx > 0) 1 else -1) else Pos(from.r + if (dy > 0) 1 else -1, from.c)
                         dragFrom = null
                         selected = null
-                        if (to.r in 0 until ROWS && to.c in 0 until COLS) startTurn(from, to)
+                        if (to.r in 0 until ROWS && to.c in 0 until COLS && game?.board?.playable(to.r, to.c) == true) startTurn(from, to)
                     }
                 }
             }

@@ -627,4 +627,43 @@ class GameTest {
         val step = g.resolveStep()!!
         assertTrue(step.created.any { it.candy.kind == Kind.FISH })
     }
+
+    private fun levelWithShape(shape: Int): Int = (4..400).first { LevelConfig.shapeOf(it) == shape && !LevelConfig.isBig(it) }
+
+    @Test fun maskedShapesKeepHolesEmptyAndFillTheRest() {
+        for (shape in 6 until LevelConfig.SHAPE_COUNT) {
+            val g = Game(levelWithShape(shape), 3L)
+            val b = g.board
+            repeat(8) {
+                val m = b.allMoves().firstOrNull() ?: return@repeat
+                g.trySwap(m.first, m.second)
+                while (true) { g.resolveStep() ?: break; b.applyGravity() }
+                for (r in 0 until ROWS) for (c in 0 until COLS) assertEquals(!b.playable(r, c), b.grid[r][c] == null)
+                g.endTurn()
+            }
+        }
+    }
+
+    @Test fun transporterFeedsRightColumnFromLeft() {
+        val g = Game(levelWithShape(LevelConfig.SHAPE_TRANSPORT), 4L)
+        val b = g.board
+        for (row in b.ice) row.fill(0)
+        assertEquals(0, b.link[5])
+        val lowestLeft = b.grid[ROWS - 1][0]
+        b.grid[ROWS - 1][5] = null
+        b.applyGravity()
+        assertTrue(b.grid[0][5] === lowestLeft)
+    }
+
+    @Test fun difficultyChangesMovesAndTarget() {
+        val normal = LevelConfig.of(1)
+        LevelConfig.difficulty = 10
+        val hard = LevelConfig.of(1)
+        LevelConfig.difficulty = -10
+        val easy = LevelConfig.of(1)
+        LevelConfig.difficulty = 0
+        assertTrue(hard.moves < normal.moves && normal.moves < easy.moves)
+        assertTrue(hard.target > normal.target && normal.target > easy.target)
+        assertTrue(LevelConfig.of(1).moves == normal.moves)
+    }
 }

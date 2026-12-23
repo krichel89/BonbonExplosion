@@ -41,7 +41,11 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
 
     /** Erste bespielbare Zeile je Spalte; darüber ist das Feld ausgespart (Spielfeld-Form). */
     val top: IntArray = IntArray(cols)
-    fun playable(r: Int, c: Int): Boolean = r >= top[c]
+    /** Löcher mitten im Feld; Bonbons fallen durch sie hindurch. */
+    val hole: Array<BooleanArray> = Array(rows) { BooleanArray(cols) }
+    /** Transporter: link[c] = Spalte, aus deren unterem Ende Spalte c von oben gespeist wird (-1 = keine). */
+    val link: IntArray = IntArray(cols) { -1 }
+    fun playable(r: Int, c: Int): Boolean = r >= top[c] && !hole[r][c]
 
     /** Anzahl Hindernisse (Blöcke). */
     fun obstacleCount(kind: Kind? = null): Int {
@@ -63,7 +67,9 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
         for (r in 0 until rows) for (c in 0 until cols) {
             grid[r][c] = o.grid[r][c]?.let { Candy(it.id, it.color, it.kind, it.locked) }
             ice[r][c] = o.ice[r][c]
+            hole[r][c] = o.hole[r][c]
         }
+        o.link.copyInto(link)
         nextId = o.nextId
         for (c in 0 until cols) top[c] = o.top[c]
     }
@@ -264,20 +270,27 @@ class Board(val rows: Int, val cols: Int, val numColors: Int, val rng: Random) {
     fun applyGravity(): List<Spawn> {
         val spawns = ArrayList<Spawn>()
         for (c in 0 until cols) {
-            // Festgefrorene Felder bleiben, wie sie sind; alles andere rutscht an ihnen vorbei nach unten
-            val slots = (rows - 1 downTo top[c]).filter { !frozen(it, c) }
-            var write = 0
-            for (r in slots) {
-                val cd = grid[r][c] ?: continue
-                val to = slots[write++]
-                if (r != to) { grid[to][c] = cd; grid[r][c] = null }
+            if (c in link) continue   // wird zusammen mit ihrer Zielspalte behandelt
+            // Eine Bahn von unten nach oben: eigene Spalte, dann (über den Transporter) die Quellspalte.
+            // Festgefrorene Felder und Löcher werden übersprungen.
+            val path = ArrayList<Pos>()
+            var col = c
+            while (col >= 0) {
+                for (r in rows - 1 downTo 0) if (playable(r, col) && !frozen(r, col)) path.add(Pos(r, col))
+                col = link[col]
             }
-            val free = slots.drop(write).reversed()
-            val n = if (free.isEmpty()) 0 else free.last() + 1
-            for (r in free) {
+            var write = 0
+            for (p in path) {
+                val cd = this[p] ?: continue
+                val to = path[write++]
+                if (p != to) { this[to] = cd; this[p] = null }
+            }
+            val free = path.drop(write).reversed()
+            for (p in free) {
+                val n = free.filter { it.c == p.c }.maxOf { it.r } + 1
                 val cd = create(rng.nextInt(numColors))
-                grid[r][c] = cd
-                spawns.add(Spawn(cd, c, r, r - n))
+                this[p] = cd
+                spawns.add(Spawn(cd, p.c, p.r, p.r - n))
             }
         }
         return spawns

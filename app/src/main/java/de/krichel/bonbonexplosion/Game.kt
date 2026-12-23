@@ -35,8 +35,13 @@ class LevelConfig(
     val rows: Int = BASE_ROWS,
     val cols: Int = BASE_COLS,
     /** Entspannungs-Level: keine Zugbegrenzung, größeres Feld. */
-    val unlimited: Boolean = false
+    val unlimited: Boolean = false,
+    /** Form mit Löchern: je Zeile ein Text, '.' = Loch. */
+    val mask: Array<String>? = null,
+    val link: IntArray = IntArray(cols) { -1 }
 ) {
+    fun playable(r: Int, c: Int): Boolean = r >= top[c] && mask?.get(r)?.get(c) != '.'
+
     val iceTotal: Int get() = ice.sumOf { it.sum() }
     val hasIce: Boolean get() = iceTotal > 0
     val hasObstacles: Boolean get() = blocks > 0
@@ -57,10 +62,14 @@ class LevelConfig(
         var standardSize = BASE_ROWS
         var standardCols = BASE_COLS
 
+        /** Schwierigkeit -10 (sehr leicht) .. 0 (normal) .. +10 (sehr schwer). */
+        var difficulty = 0
+        const val MAX_DIFFICULTY = 10
+
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 22, 22, 22, 37, 22, 23, 22, 29, 22, 22, 22, 33, 38, 22, 23, 33, 23,
-            22, 39, 22, 25, 30, 38, 22, 22, 45, 23, 22, 35, 22, 27, 38, 31, 22, 23, 45, 23
+            0, 22, 22, 22, 22, 22, 22, 23, 22, 22, 22, 23, 36, 22, 22, 33, 45, 22, 23, 45, 23,
+            22, 28, 44, 26, 30, 36, 44, 25, 45, 23, 26, 36, 22, 22, 38, 33, 22, 45, 45, 23
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
@@ -90,7 +99,26 @@ class LevelConfig(
             intArrayOf(2, 1, 0, 0, 0, 0, 0, 1, 2),   // abgerundete Ecken
             intArrayOf(0, 0, 3, 3, 3, 3, 3, 0, 0)    // zwei Türme
         )
-        const val SHAPE_COUNT = 6
+        const val SHAPE_COUNT = 10
+        const val SHAPE_TRANSPORT = 9
+
+        private const val FULL = "#########"
+        private const val GAP = "........."
+        private const val SPLIT = "####.####"
+
+        /** Formen 6..9 (11x9, '.' = Loch). */
+        private val MASKS = arrayOf(
+            // zwei Etagen
+            arrayOf(FULL, FULL, FULL, FULL, FULL, GAP, FULL, FULL, FULL, FULL, FULL),
+            // vier Inseln
+            arrayOf(SPLIT, SPLIT, SPLIT, SPLIT, SPLIT, GAP, SPLIT, SPLIT, SPLIT, SPLIT, SPLIT),
+            // Durchbrüche
+            arrayOf(FULL, FULL, "##..#..##", "##..#..##", FULL, "###...###", FULL, "##..#..##", "##..#..##", FULL, FULL),
+            // Transporter: links unten geht es rechts oben weiter
+            Array(11) { SPLIT }
+        )
+
+        fun maskOf(shape: Int): Array<String>? = MASKS.getOrNull(shape - 6)
 
         /** Form des Spielfelds: die ersten Level voll, danach abwechselnd. */
         fun shapeOf(l: Int): Int = if (l <= 3) 0 else (l * 7 + l / 3) % SHAPE_COUNT
@@ -103,21 +131,29 @@ class LevelConfig(
             val big = !free && isBig(l)
             val rows = if (free) FREE_ROWS else if (big) BIG_ROWS else standardSize
             val cols = if (free) FREE_COLS else if (big) BIG_COLS else standardCols
-            val moves = if (free) 0 else movesFor(l) + (if (big) 4 else 0)
-            val factor = if ('B' in th || shapeOf(l) == 3) 8 else 10   // neben Blöcken und im engen Tal bleibt weniger Zeit für Punkte
-            val target = if (!score) 0 else (moves * min(200, 100 + 6 * l) * factor / 600) * 50
+            val baseMoves = if (free) 0 else movesFor(l) + (if (big) 4 else 0)
+            // neben Blöcken, im engen Tal und auf geteilten Feldern gibt es weniger Punkte je Zug
+            val factor = if (!big && shapeOf(l) >= 6) 7 else if ('B' in th || shapeOf(l) == 3) 8 else 10
+            val baseTarget = if (!score) 0 else (baseMoves * min(200, 100 + 6 * l) * factor / 600) * 50
+            val hard = difficulty.coerceIn(-MAX_DIFFICULTY, MAX_DIFFICULTY)
+            // je Stufe 5 % weniger Züge und 4 % mehr Punkteziel (oder umgekehrt)
+            val moves = if (free) 0 else max(6, (baseMoves * (100 - 5 * hard) + 50) / 100)
+            val target = baseTarget * (100 + 4 * hard) / 100 / 50 * 50
             val cages = if ('C' in th) max(2, min(6, (l - 3) / 2)) + (if (free) 2 else if (big) 1 else 0) else 0
             val shape = if (free || big) 0 else shapeOf(l)
-            val top = if (free || big) IntArray(cols) else SHAPES[shape].copyOf(cols)
-            val ice = if ('I' in th) iceLayout(l, rows, cols, top) else emptyIce(rows, cols)
+            val top = if (free || big) IntArray(cols) else SHAPES.getOrNull(shape)?.copyOf(cols) ?: IntArray(cols)
+            val mask = maskOf(shape)?.takeIf { it.size == rows && it[0].length == cols }
+            val link = IntArray(cols) { -1 }
+            if (mask != null && shape == SHAPE_TRANSPORT) for (i in 0 until 4) link[5 + i] = i
+            val ice = if ('I' in th) iceLayout(l, rows, cols, top, mask) else emptyIce(rows, cols)
             val blocks = if (free) 0 else (if (big) 2 else 0) + when (th) {
                 "B" -> min(16, 6 + l / 2)
                 "BC" -> min(10, 4 + l / 3)
                 else -> if ('B' in th) min(6, 2 + l / 4) else 0
-            }
+            }.let { if (mask != null) it * 2 / 3 else it }
             return LevelConfig(
-                if (free) FREE_LEVEL else l, moves, target, if (l <= 3) 5 else 6, ice, cages,
-                blocks, 1, shape, top, rows, cols, free
+                if (free) FREE_LEVEL else l, moves, target, if (l <= 3 || (mask != null && shape == 7)) 5 else 6, ice, cages,   // vier schmale Inseln: eine Farbe weniger
+                blocks, 1, shape, top, rows, cols, free, mask, link
             )
         }
 
@@ -128,7 +164,7 @@ class LevelConfig(
          * darum liegt Eis verstreut: kein Eisfeld hat mehr als ein Eis-Nachbarfeld, der Rand bleibt frei.
          * Höchstens 2 Schichten (ab Level 7, innen).
          */
-        fun iceLayout(level: Int, rows: Int = BASE_ROWS, cols: Int = BASE_COLS, top: IntArray = IntArray(cols)): Array<IntArray> {
+        fun iceLayout(level: Int, rows: Int = BASE_ROWS, cols: Int = BASE_COLS, top: IntArray = IntArray(cols), mask: Array<String>? = null): Array<IntArray> {
             val ice = emptyIce(rows, cols)
             val rnd = Random(level * 31L + 7)
             val pattern = (level * 5 + level / 4) % 4
@@ -139,12 +175,12 @@ class LevelConfig(
                 else -> (p.r + p.c) % 2 == 0                          // Schachbrett
             }
             val cells = ArrayList<Pos>()
-            for (r in 1 until rows - 1) for (c in 1 until cols - 1) if (r >= top[c]) cells.add(Pos(r, c))
+            for (r in 1 until rows - 1) for (c in 1 until cols - 1) if (r >= top[c] && mask?.get(r)?.get(c) != '.') cells.add(Pos(r, c))
             cells.shuffle(rnd)
             cells.sortBy { if (preferred(it)) 0 else 1 }
             fun neighbours(p: Pos) = listOf(Pos(p.r - 1, p.c), Pos(p.r + 1, p.c), Pos(p.r, p.c - 1), Pos(p.r, p.c + 1))
                 .filter { ice[it.r][it.c] > 0 }
-            var count = min(18, 6 + level / 3) + (if (isBig(level)) 2 else 0) - (if ('B' in theme(level)) 4 else 0)
+            var count = min(18, 6 + level / 3) + (if (isBig(level)) 2 else 0) - (if ('B' in theme(level)) 4 else 0) - (if (mask != null) 4 else 0)
             var total = 0
             for (p in cells) {
                 if (count == 0 || total >= iceBudget(level)) break
@@ -213,6 +249,8 @@ class Game private constructor(val level: Int, seed: Long, empty: Boolean) {
     init {
         if (!empty) {
             for (c in 0 until COLS) board.top[c] = config.top[c]
+            config.link.copyInto(board.link)
+            for (r in 0 until ROWS) for (c in 0 until COLS) board.hole[r][c] = config.mask?.get(r)?.get(c) == '.'
             for (r in 0 until ROWS) for (c in 0 until COLS) board.ice[r][c] = config.ice[r][c]
             do {
                 for (r in 0 until ROWS) for (c in 0 until COLS) board.grid[r][c] = null
