@@ -68,8 +68,8 @@ class LevelConfig(
 
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 22, 22, 22, 23, 22, 22, 22, 23, 36, 22, 22, 33, 45, 22, 23, 45, 23,
-            22, 28, 44, 26, 30, 36, 44, 25, 45, 23, 26, 36, 22, 22, 38, 33, 22, 45, 45, 23
+            0, 22, 22, 22, 22, 22, 22, 23, 22, 22, 22, 23, 29, 22, 23, 33, 45, 22, 28, 45, 23,
+            22, 28, 24, 26, 30, 36, 24, 28, 45, 23, 26, 36, 22, 22, 38, 33, 22, 30, 45, 23
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
@@ -94,10 +94,10 @@ class LevelConfig(
         private val SHAPES = arrayOf(
             intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0),   // volles Feld
             intArrayOf(3, 2, 1, 0, 0, 0, 1, 2, 3),   // Pyramide
-            intArrayOf(0, 2, 0, 2, 0, 2, 0, 2, 0),   // Burg
+            intArrayOf(0, 0, 0, 2, 2, 2, 0, 0, 0),   // Burg
             intArrayOf(0, 1, 2, 3, 3, 3, 2, 1, 0),   // Tal
             intArrayOf(2, 1, 0, 0, 0, 0, 0, 1, 2),   // abgerundete Ecken
-            intArrayOf(0, 0, 3, 3, 3, 3, 3, 0, 0)    // zwei Türme
+            intArrayOf(0, 0, 0, 3, 3, 3, 0, 0, 0)    // zwei Türme
         )
         const val SHAPE_COUNT = 10
         const val SHAPE_TRANSPORT = 9
@@ -105,6 +105,7 @@ class LevelConfig(
         private const val FULL = "#########"
         private const val GAP = "........."
         private const val SPLIT = "####.####"
+        private const val HOLE = "###...###"
 
         /** Formen 6..9 (11x9, '.' = Loch). */
         private val MASKS = arrayOf(
@@ -113,7 +114,7 @@ class LevelConfig(
             // vier Inseln
             arrayOf(SPLIT, SPLIT, SPLIT, SPLIT, SPLIT, GAP, SPLIT, SPLIT, SPLIT, SPLIT, SPLIT),
             // Durchbrüche
-            arrayOf(FULL, FULL, "##..#..##", "##..#..##", FULL, "###...###", FULL, "##..#..##", "##..#..##", FULL, FULL),
+            arrayOf(FULL, FULL, HOLE, HOLE, FULL, FULL, HOLE, HOLE, FULL, FULL, FULL),
             // Transporter: links unten geht es rechts oben weiter
             Array(11) { SPLIT }
         )
