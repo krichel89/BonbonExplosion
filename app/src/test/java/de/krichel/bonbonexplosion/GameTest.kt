@@ -631,7 +631,7 @@ class GameTest {
     private fun levelWithShape(shape: Int): Int = (4..400).first { LevelConfig.shapeOf(it) == shape && !LevelConfig.isBig(it) }
 
     @Test fun maskedShapesKeepHolesEmptyAndFillTheRest() {
-        for (shape in 6 until LevelConfig.SHAPE_COUNT) {
+        for (shape in listOf(6, 7, LevelConfig.SHAPE_TRANSPORT)) {
             val g = Game(levelWithShape(shape), 3L)
             val b = g.board
             repeat(8) {

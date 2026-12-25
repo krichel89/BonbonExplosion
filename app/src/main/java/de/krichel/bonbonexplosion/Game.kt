@@ -68,8 +68,8 @@ class LevelConfig(
 
         /** Züge je Level, per Simulation mit einem Greedy-Bot kalibriert (siehe Tests/Sim). */
         private val MOVES = intArrayOf(
-            0, 22, 22, 22, 22, 22, 22, 23, 22, 22, 22, 23, 29, 22, 23, 33, 45, 22, 28, 45, 23,
-            22, 28, 24, 26, 30, 36, 24, 28, 45, 23, 26, 36, 22, 22, 38, 33, 22, 30, 45, 23
+            0, 22, 22, 22, 22, 22, 22, 23, 22, 22, 22, 23, 22, 22, 23, 33, 45, 22, 28, 45, 23,
+            22, 28, 22, 26, 30, 36, 22, 28, 45, 23, 26, 36, 22, 22, 38, 33, 22, 23, 45, 23
         )
 
         /** Ab Level 41 wiederholt sich der Rhythmus der Themen (Periode 10). */
@@ -105,16 +105,14 @@ class LevelConfig(
         private const val FULL = "#########"
         private const val GAP = "........."
         private const val SPLIT = "####.####"
-        private const val HOLE = "###...###"
 
         /** Formen 6..9 (11x9, '.' = Loch). */
-        private val MASKS = arrayOf(
+        private val MASKS = arrayOf<Array<String>?>(
             // zwei Etagen
             arrayOf(FULL, FULL, FULL, FULL, FULL, GAP, FULL, FULL, FULL, FULL, FULL),
             // vier Inseln
             arrayOf(SPLIT, SPLIT, SPLIT, SPLIT, SPLIT, GAP, SPLIT, SPLIT, SPLIT, SPLIT, SPLIT),
-            // Durchbrüche
-            arrayOf(FULL, FULL, HOLE, HOLE, FULL, FULL, HOLE, HOLE, FULL, FULL, FULL),
+            null,   // 8: gestrichen
             // Transporter: links unten geht es rechts oben weiter
             Array(11) { SPLIT }
         )
@@ -122,7 +120,10 @@ class LevelConfig(
         fun maskOf(shape: Int): Array<String>? = MASKS.getOrNull(shape - 6)
 
         /** Form des Spielfelds: die ersten Level voll, danach abwechselnd. */
-        fun shapeOf(l: Int): Int = if (l <= 3) 0 else (l * 7 + l / 3) % SHAPE_COUNT
+        fun shapeOf(l: Int): Int {
+            val s = if (l <= 3) 0 else (l * 7 + l / 3) % SHAPE_COUNT
+            return if (s == 8) 0 else s   // Form 8 (Löcher in der Mitte) ist gestrichen
+        }
 
         fun of(level: Int): LevelConfig {
             val free = isFree(level)
